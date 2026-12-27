@@ -58,11 +58,11 @@ interface Row {
           <thead><tr><th>Date</th><th>Reference</th><th>Narration</th><th>Account head</th><th>Flat</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
           <tbody>
             @for (r of rows(); track r.id) {
-              <tr class="click" (click)="open(r)">
+              <tr class="click" [class.sel]="picked()===r.id" (click)="picked.set(r.id)">
                 <td style="white-space:nowrap">{{ dd(r.date) }}</td>
                 <td class="dim" style="word-break:break-word;max-width:260px">{{ r.ref }}@if (r.chq) { <br>Chq {{ r.chq }} }</td>
                 <td style="max-width:240px">{{ r.text }}</td>
-                <td>@if (r.tagged) { {{ store.ledgerName(r.ledgerId) }} } @else if (r.sugg?.suggestedLedgerId) { <i class="out">Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}</i> } @else { <span class="out">Untagged</span> }</td>
+                <td class="acct" title="Open to tag or edit" (click)="$event.stopPropagation(); picked.set(r.id); open(r)">@if (r.tagged) { {{ store.ledgerName(r.ledgerId) }} } @else if (r.sugg?.suggestedLedgerId) { <i class="out">Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}</i> } @else { <span class="out">Untagged</span> }</td>
                 <td>{{ r.tagged ? r.flatNo : r.sugg?.suggestedFlatNo }}</td>
                 <td class="num">{{ r.amount<0 ? fmt(abs(r.amount)) : '' }}</td>
                 <td class="num">{{ r.amount>0 ? fmt(r.amount) : '' }}</td>
@@ -161,6 +161,7 @@ export class Txns {
   sources = [{ k: 'all', l: 'All' }, { k: 'bank', l: 'Bank' }, { k: 'manual', l: 'Manual' }];
   source = signal('all');
   filter = signal('all'); q = signal(''); month = signal('');
+  picked = signal('');   // row highlighted in the table
   splitMode = signal(false); splits = signal<{ flatNo: string; amount: number | null }[]>([]);
   sel = signal<BankTxn | null>(null); narr = signal(''); ledger = signal(''); flat = signal(''); applyAll = signal(true);
   fmt = money; dd = dispDate; mn = monthName; abs = Math.abs;

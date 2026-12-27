@@ -100,3 +100,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; font-vari
 @media print { .tabs, .appbar, .row-btns, .seg, .btn { display: none !important; } app-root { box-shadow: none; max-width: none; } }
 .page:has(+ .only-d.page) { padding-bottom: 0; }
 @media (max-width: 759px) { .hide-m { display: none; } }
+table.tbl tr.sel td { background: color-mix(in srgb, var(--brand) 14%, var(--card)); }
+table.tbl td.acct { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+table.tbl td.acct:hover { background: color-mix(in srgb, var(--brand) 22%, var(--card)); }
