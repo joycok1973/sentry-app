@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Input, Output, inject, signal } from '@angular/core';
 import { Store } from '../core/store.service';
 import { Statement, StmtRow } from '../core/statement';
 import { dispDate, money } from '../core/utils';
@@ -46,10 +46,10 @@ import { dispDate, money } from '../core/utils';
         <tbody>
           <tr style="background:var(--bg)"><td [attr.colspan]="hasStatus() ? 5 : 4"><b>Opening balance b/f</b></td><td></td><td></td><td class="num"><b>{{ bal(st.opening) }}</b></td></tr>
           @for (r of st.rows; track $index) {
-            <tr (click)="rowClick.emit(r)" style="cursor:pointer">
+            <tr [class.sel]="picked() === $index" (click)="picked.set($index)">
               <td style="white-space:nowrap">{{ dd(r.date) }}</td>
               <td style="word-break:break-word">{{ r.reference }}</td>
-              <td>{{ r.narration }}</td>
+              <td [class.acct]="clickable(r)" [title]="clickable(r) ? 'Open entry' : ''" (click)="$event.stopPropagation(); picked.set($index); clickable(r) && rowClick.emit(r)">{{ r.narration }}@if (clickable(r)) { › }</td>
               <td>@if (r.contraId) { {{ store.ledgerName(r.contraId) }} }@if (r.flatNo && showFlat) { · Flat {{ r.flatNo }} }</td>
               @if (hasStatus()) { <td [style.color]="r.pending ? 'var(--bad,#b91c1c)' : 'var(--ok,#0f766e)'">{{ r.dr > 0 && r.pending !== undefined ? status(r) : '' }}</td> }
               <td class="num">{{ r.dr ? fmt(r.dr) : '' }}</td>
@@ -71,6 +71,8 @@ export class StatementView {
   @Input() showFlat = false;
   @Output() rowClick = new EventEmitter<StmtRow>();
   fmt = money; dd = dispDate;
+  picked = signal(-1);
+  clickable = (r: StmtRow) => r.ref === 'bank' || r.ref === 'manual' || r.ref === 'flatdue';
   hasStatus = () => this.st.rows.some(r => r.pending !== undefined);
   status = (r: StmtRow) => (r.pending === 0 ? 'Paid' : (r.pending ?? 0) < r.dr ? 'Part paid · pending ' + money(r.pending ?? 0) : 'Pending');
   bal = (n: number) => `${money(Math.abs(n))} ${n >= 0 ? 'Dr' : 'Cr'}`;

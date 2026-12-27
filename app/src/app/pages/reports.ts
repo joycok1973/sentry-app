@@ -21,7 +21,7 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
     <div class="page">
       <div class="row-btns" style="margin-bottom:8px;align-items:center">
         <button class="btn small ghost" [disabled]="!nav.canBack()" (click)="nav.goBack()">‹ Back</button>
-        <span class="muted" style="font-size:12.5px">Tap any account, flat or entry to drill down</span>
+        <span class="muted" style="font-size:12.5px">Tap an account name, flat or narration to open it</span>
       </div>
       <div class="seg">
         <button [class.on]="tab()==='ledger'" (click)="tab.set('ledger')">Ledger</button>
@@ -52,7 +52,7 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
           <div class="card"><table class="tbl">
             <thead><tr><th>Ledger</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
             <tbody>
-              @for (r of tb().rows; track r.ledger.id) { <tr><td><a href="javascript:void(0)" (click)="drill(r.ledger.id)">{{ r.ledger.name }} ›</a></td><td class="num">{{ r.dr ? fmt(r.dr) : '' }}</td><td class="num">{{ r.cr ? fmt(r.cr) : '' }}</td></tr> }
+              @for (r of tb().rows; track r.ledger.id) { <tr [class.sel]="picked()==='tb'+r.ledger.id" (click)="picked.set('tb'+r.ledger.id)"><td class="acct" title="Open ledger" (click)="$event.stopPropagation(); picked.set('tb'+r.ledger.id); drill(r.ledger.id)">{{ r.ledger.name }} ›</td><td class="num">{{ r.dr ? fmt(r.dr) : '' }}</td><td class="num">{{ r.cr ? fmt(r.cr) : '' }}</td></tr> }
               <tr class="tot"><td>Total</td><td class="num">{{ fmt(tb().totalDr) }}</td><td class="num">{{ fmt(tb().totalCr) }}</td></tr>
             </tbody></table>
             @if (tb().totalDr !== tb().totalCr) { <div class="banner err" style="margin-top:10px">Trial balance does not tally!</div> }
@@ -60,10 +60,10 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
         }
         @case ('pl') {
           <div class="card"><h3>Income</h3><table class="tbl"><tbody>
-            @for (g of pl().income; track g.name) { @for (r of g.rows; track r.ledger.id) { <tr><td><a href="javascript:void(0)" (click)="drillPl(r.ledger.id)">{{ r.ledger.name }} ›</a></td><td class="num">{{ fmt(r.amount) }}</td></tr> } }
+            @for (g of pl().income; track g.name) { @for (r of g.rows; track r.ledger.id) { <tr [class.sel]="picked()==='pl'+r.ledger.id" (click)="picked.set('pl'+r.ledger.id)"><td class="acct" title="Open ledger" (click)="$event.stopPropagation(); picked.set('pl'+r.ledger.id); drillPl(r.ledger.id)">{{ r.ledger.name }} ›</td><td class="num">{{ fmt(r.amount) }}</td></tr> } }
             <tr class="tot"><td>Total income</td><td class="num">{{ fmt(pl().totalIncome) }}</td></tr></tbody></table></div>
           <div class="card"><h3>Expenditure</h3><table class="tbl"><tbody>
-            @for (g of pl().expense; track g.name) { @for (r of g.rows; track r.ledger.id) { <tr><td><a href="javascript:void(0)" (click)="drillPl(r.ledger.id)">{{ r.ledger.name }} ›</a></td><td class="num">{{ fmt(r.amount) }}</td></tr> } }
+            @for (g of pl().expense; track g.name) { @for (r of g.rows; track r.ledger.id) { <tr [class.sel]="picked()==='pl'+r.ledger.id" (click)="picked.set('pl'+r.ledger.id)"><td class="acct" title="Open ledger" (click)="$event.stopPropagation(); picked.set('pl'+r.ledger.id); drillPl(r.ledger.id)">{{ r.ledger.name }} ›</td><td class="num">{{ fmt(r.amount) }}</td></tr> } }
             <tr class="tot"><td>Total expenditure</td><td class="num">{{ fmt(pl().totalExpense) }}</td></tr></tbody></table></div>
           <div class="card"><table class="tbl"><tbody>
             <tr class="tot"><td>{{ pl().surplus >= 0 ? 'Surplus' : 'Deficit' }}</td><td class="num" [class.in]="pl().surplus>=0" [class.out]="pl().surplus<0">{{ fmt(abs(pl().surplus)) }}</td></tr></tbody></table></div>
@@ -72,14 +72,14 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
           <div class="card"><h3>Liabilities &amp; Funds</h3><table class="tbl"><tbody>
             @for (g of bs().liabilities; track g.name) {
               <tr class="grp"><td colspan="2">{{ g.name }}</td></tr>
-              @for (r of g.rows; track r.ledger.id) { <tr><td><a href="javascript:void(0)" (click)="drill(r.ledger.id)">{{ r.ledger.name }} ›</a></td><td class="num">{{ fmt(r.amount) }}</td></tr> }
+              @for (r of g.rows; track r.ledger.id) { <tr [class.sel]="picked()==='bs'+r.ledger.id" (click)="picked.set('bs'+r.ledger.id)"><td class="acct" title="Open ledger" (click)="$event.stopPropagation(); picked.set('bs'+r.ledger.id); drill(r.ledger.id)">{{ r.ledger.name }} ›</td><td class="num">{{ fmt(r.amount) }}</td></tr> }
             }
             <tr><td>Surplus / (deficit) for the year</td><td class="num">{{ fmt(bs().surplus) }}</td></tr>
             <tr class="tot"><td>Total</td><td class="num">{{ fmt(bs().totalLiabilities) }}</td></tr></tbody></table></div>
           <div class="card"><h3>Assets</h3><table class="tbl"><tbody>
             @for (g of bs().assets; track g.name) {
               <tr class="grp"><td colspan="2">{{ g.name }}</td></tr>
-              @for (r of g.rows; track r.ledger.id) { <tr><td><a href="javascript:void(0)" (click)="drill(r.ledger.id)">{{ r.ledger.name }} ›</a></td><td class="num">{{ fmt(r.amount) }}</td></tr> }
+              @for (r of g.rows; track r.ledger.id) { <tr [class.sel]="picked()==='bs'+r.ledger.id" (click)="picked.set('bs'+r.ledger.id)"><td class="acct" title="Open ledger" (click)="$event.stopPropagation(); picked.set('bs'+r.ledger.id); drill(r.ledger.id)">{{ r.ledger.name }} ›</td><td class="num">{{ fmt(r.amount) }}</td></tr> }
             }
             <tr class="tot"><td>Total</td><td class="num">{{ fmt(bs().totalAssets) }}</td></tr></tbody></table>
             @if (bs().totalAssets !== bs().totalLiabilities) { <div class="banner err" style="margin-top:10px">Balance sheet does not tally.</div> }
@@ -90,7 +90,7 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
             <thead><tr><th>Flat</th><th class="hide-m">Owner</th><th class="num">Billed</th><th class="num">Paid</th><th class="num">Due</th></tr></thead>
             <tbody>
               @for (r of fo(); track r.flat.id) {
-                <tr><td><a href="javascript:void(0)" (click)="drillFlat(r.flat.flatNo)"><b>{{ r.flat.flatNo }}</b><br><span class="muted only-m" style="display:inline">{{ r.flat.ownerName || 'no owner name' }}</span></a></td>
+                <tr [class.sel]="picked()==='fo'+r.flat.flatNo" (click)="picked.set('fo'+r.flat.flatNo)"><td class="acct" title="Open flat ledger" (click)="$event.stopPropagation(); picked.set('fo'+r.flat.flatNo); drillFlat(r.flat.flatNo)"><b>{{ r.flat.flatNo }}</b> ›<br><span class="muted only-m" style="display:inline">{{ r.flat.ownerName || 'no owner name' }}</span></td>
                   <td class="hide-m">{{ r.flat.ownerName || '—' }}</td>
                   <td class="num">{{ f0(r.opening + r.demanded) }}</td><td class="num">{{ f0(r.received) }}</td>
                   <td class="num" [class.out]="r.outstanding>0"><b>{{ r.outstanding<0 ? 'Adv ' + f0(-r.outstanding) : f0(r.outstanding) }}</b>@if (r.outstanding>0) { <br><span class="muted">{{ r.monthsDue.toFixed(1) }} mo</span> }</td></tr>
@@ -109,6 +109,7 @@ export class Reports {
   store = inject(Store);
   fmt = money; mn = monthName; abs = Math.abs;
   f0 = (p: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(p / 100);
+  picked = signal('');   // row highlighted in the tables
   nav = inject(ReportNav); private router = inject(Router);
   tab = this.nav.tab; upto = this.nav.upto; from = this.nav.from;
   constructor() {

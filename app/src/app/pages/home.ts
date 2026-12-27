@@ -64,7 +64,8 @@ export class Home {
     const p = this.store.invoices().filter(i => i.status === 'pending');
     return { count: p.length, total: p.reduce((s, i) => s + i.amount, 0) };
   });
-  untagged = computed(() => this.store.fy()!.bankTxns.filter(t => !t.deleted && t.status === 'untagged').length);
+  untagged = computed(() => this.store.fy()!.bankTxns.filter(t => !t.deleted && (t.status === 'untagged' ||
+    (!t.flatNo && !t.splits?.length && !!this.store.ledgerMap().get(t.ledgerId ?? '')?.isFlatLedger))).length);
   hasOpening = computed(() => this.store.fy()!.openingBalances.some(o => !o.deleted));
   pnl = computed(() => {
     const ym = this.asAt().slice(0, 7);

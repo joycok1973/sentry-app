@@ -9,7 +9,7 @@ import { BankTxn } from '../core/models';
 
 interface Row {
   kind: 'bank' | 'manual'; id: string; date: string; text: string; amount: number;
-  ledgerId?: string; flatNo?: string; tagged: boolean; sugg?: BankTxn; chq?: string; ref?: string; auto?: boolean;
+  ledgerId?: string; flatNo?: string; tagged: boolean; sugg?: BankTxn; chq?: string; ref?: string; auto?: boolean; noFlat?: boolean;
 }
 
 @Component({
@@ -45,7 +45,7 @@ interface Row {
             <div class="main">
               <div class="t">{{ r.text }}</div>
               <div class="s">{{ dd(r.date) }}@if (r.chq) { · Chq {{ r.chq }} }
-                @if (r.tagged) { · {{ store.ledgerName(r.ledgerId) }}@if (r.flatNo) { · Flat {{ r.flatNo }} }@if (r.auto) { · <i>auto</i> } }
+                @if (r.tagged) { · {{ store.ledgerName(r.ledgerId) }}@if (r.flatNo) { · Flat {{ r.flatNo }} }@if (r.auto) { · <i>auto</i> }@if (r.noFlat) { · <b class="out">flat not set</b> } }
                 @else if (r.sugg?.suggestedLedgerId) { · <i class="out">Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}@if (r.sugg!.suggestedFlatNo) { · {{ r.sugg!.suggestedFlatNo }} }</i> }
               </div>
             </div>
@@ -62,7 +62,7 @@ interface Row {
                 <td style="white-space:nowrap">{{ dd(r.date) }}</td>
                 <td class="dim" style="word-break:break-word;max-width:260px">{{ r.ref }}@if (r.chq) { <br>Chq {{ r.chq }} }</td>
                 <td style="max-width:240px">{{ r.text }}</td>
-                <td class="acct" title="Open to tag or edit" (click)="$event.stopPropagation(); picked.set(r.id); open(r)">@if (r.tagged) { {{ store.ledgerName(r.ledgerId) }} } @else if (r.sugg?.suggestedLedgerId) { <i class="out">Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}</i> } @else { <span class="out">Untagged</span> }</td>
+                <td class="acct" title="Open to tag or edit" (click)="$event.stopPropagation(); picked.set(r.id); open(r)">@if (r.tagged) { {{ store.ledgerName(r.ledgerId) }}@if (r.noFlat) { <b class="out"> · flat not set</b> } } @else if (r.sugg?.suggestedLedgerId) { <i class="out">Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}</i> } @else { <span class="out">Untagged</span> }</td>
                 <td>{{ r.tagged ? r.flatNo : r.sugg?.suggestedFlatNo }}</td>
                 <td class="num">{{ r.amount<0 ? fmt(abs(r.amount)) : '' }}</td>
                 <td class="num">{{ r.amount>0 ? fmt(r.amount) : '' }}</td>
@@ -179,6 +179,7 @@ export class Txns {
     const b = fy.bankTxns.filter(t => !t.deleted).map<Row>(t => ({
       kind: 'bank', id: t.id, date: t.date, text: t.narration && t.narration !== t.reference ? t.narration : payerLabel(t), amount: t.credit - t.debit, ledgerId: t.ledgerId, flatNo: t.splits?.length ? t.splits.map(x => x.flatNo).join(' + ') : t.flatNo,
       tagged: t.status === 'tagged', sugg: t, chq: t.chqNo, ref: t.reference, auto: t.tagSource === 'auto',
+      noFlat: t.status === 'tagged' && !t.flatNo && !t.splits?.length && !!this.store.ledgerMap().get(t.ledgerId ?? '')?.isFlatLedger,
     }));
     const m = fy.manualTxns.filter(t => !t.deleted).map<Row>(t => ({
       kind: 'manual', id: t.id, date: t.date, text: t.narration, amount: t.type === 'income' ? t.amount : -t.amount,
@@ -187,11 +188,11 @@ export class Txns {
     // oldest first; entries of the same day keep the bank statement's own order
     return [...b, ...m].map((r, i) => ({ r, i })).sort((a, c) => a.r.date.localeCompare(c.r.date) || a.i - c.i).map(x => x.r);
   });
-  untaggedCount = computed(() => this.all().filter(r => !r.tagged).length);
+  untaggedCount = computed(() => this.all().filter(r => !r.tagged || r.noFlat).length);
   rows = computed(() => {
     const q = this.q().trim().toLowerCase(), f = this.filter(), mo = this.month();
     return this.all().filter(r => {
-      if (f === 'untagged' && r.tagged) return false;
+      if (f === 'untagged' && r.tagged && !r.noFlat) return false;
       if (f === 'tagged' && !r.tagged) return false;
       if (this.source() !== 'all' && r.kind !== this.source()) return false;
       if (mo && !r.date.startsWith(mo)) return false;

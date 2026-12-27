@@ -107,3 +107,12 @@ assert(stMonth.opening + stMonth.totalDr - stMonth.totalCr === stMonth.closing, 
   assert(trialBalance(master, ls, '2027-03-31').totalDr === trialBalance(master, ls, '2027-03-31').totalCr, 'TB tallies with a split payment');
   assert(buildStatement(ls, 'BANK', '2026-04-01', '2027-03-31').rows.filter(r => r.ref === 'bank').length === 2 && buildStatement(ls, 'BANK', '2026-04-01', '2027-03-31').closing === 750000, 'bank ledger still receives the full amount');
 }
+
+{
+  const base: any = { id: 'c1', fp: 'c', importId: 'i', date: '2026-05-03', chqNo: '', cod: '', debit: 0, balance: 0, status: 'untagged', rev: 1, updatedAt: '', updatedBy: '' };
+  const cash = (ref: string, credit: number) => suggest({ ...base, reference: ref, narration: ref, credit } as any, master, []);
+  const a = cash('BY CASH SASIDHARAN', 375000), b = cash('BY CASH', 375000), c = cash('BY CASH SASIDHARAN', 500000), d = cash('BY CASH SASIDHARAN', 750000);
+  assert(a?.ledgerId === 'MAINT_RECV' && a.confidence >= 0.9 && !a.flatNo && a.noFlatOk === true, 'BY CASH SASIDHARAN 3750 -> MMC Receivable, no flat');
+  assert(b?.ledgerId === 'MAINT_RECV', 'BY CASH 3750 -> MMC Receivable');
+  assert(c === undefined && d === undefined, 'other cash deposit amounts are left for you to tag');
+}

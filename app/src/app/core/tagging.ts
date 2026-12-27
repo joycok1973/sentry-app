@@ -1,6 +1,6 @@
 import { BankTxn, Master } from './models';
 
-export interface Suggestion { ledgerId: string; flatNo?: string; confidence: number; reason: string; }
+export interface Suggestion { ledgerId: string; flatNo?: string; confidence: number; reason: string; noFlatOk?: boolean; }
 
 const clean = (s: string) => s.toUpperCase().replace(/\s+/g, ' ').trim();
 
@@ -70,6 +70,9 @@ export function suggest(t: BankTxn, master: Master, history: BankTxn[]): Suggest
 
   // cash deposits ("BY CASH <name>") can be any kind of income: no guessing, only a flat number written in the text
   if (/^BY CASH/.test(clean(refOf(t)))) {
+    // exactly one month's maintenance: MMC Receivable; the flat is added afterwards if the text does not name it
+    const oneMonth = t.credit > 0 && (t.credit === 375000 || master.flats.some(f => !f.deleted && f.monthlyMaintenance === t.credit));
+    if (oneMonth) return { ledgerId: 'MAINT_RECV', flatNo: flatIn, confidence: 0.9, reason: flatIn ? `Cash deposit of one month's maintenance, flat ${flatIn} in narration` : "Cash deposit of one month's maintenance", noFlatOk: true };
     return flatIn && t.credit ? { ledgerId: 'MAINT_RECV', flatNo: flatIn, confidence: 0.8, reason: `Flat ${flatIn} in narration` } : undefined;
   }
 

@@ -219,7 +219,7 @@ export class Store {
       const s = suggest(t, master, history);
       if (s) { t.suggestedLedgerId = s.ledgerId; t.suggestedFlatNo = s.flatNo; t.confidence = s.confidence; t.reason = s.reason; }
       // tag straight away when it matches something tagged before with high confidence (and a flat is known where one is needed)
-      if (autoTag && s && s.confidence >= 0.9 && (!master.ledgers.find(l => l.id === s.ledgerId)?.isFlatLedger || s.flatNo)) {
+      if (autoTag && s && s.confidence >= 0.9 && (!master.ledgers.find(l => l.id === s.ledgerId)?.isFlatLedger || s.flatNo || s.noFlatOk)) {
         t.ledgerId = s.ledgerId; t.flatNo = s.flatNo; t.status = 'tagged'; t.tagSource = 'auto'; autoTagged++;
       }
       if (/^CHARGES FOR/i.test(t.reference)) {   // pair a bank charge with the adjacent NEFT
