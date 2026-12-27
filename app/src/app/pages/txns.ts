@@ -34,7 +34,7 @@ interface Row {
         <button class="btn block" style="margin-bottom:12px" (click)="acceptAll()">Accept {{ confident().length }} high-confidence suggestions</button>
       }
       @if (!rows().length) { <div class="empty">Nothing here yet.<br>Upload a bank statement or add an entry.</div> }
-      <div class="list">
+      <div class="list only-m">
         @for (r of rows(); track r.id) {
           <div class="item" (click)="open(r)">
             <span class="dot" [class.ok]="r.tagged"></span>
@@ -48,6 +48,25 @@ interface Row {
             <div class="amt" [class.in]="r.amount>0" [class.out]="r.amount<0">{{ r.amount>0?'+':'−' }}{{ fmt(abs(r.amount)) }}</div>
           </div>
         }
+      </div>
+      <div class="only-d" style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Date</th><th>Reference</th><th>Narration</th><th>Account head</th><th>Flat</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
+          <tbody>
+            @for (r of rows(); track r.id) {
+              <tr class="click" (click)="open(r)">
+                <td style="white-space:nowrap">{{ dd(r.date) }}</td>
+                <td class="dim" style="word-break:break-word;max-width:260px">{{ r.ref }}@if (r.chq) { <br>Chq {{ r.chq }} }</td>
+                <td style="max-width:240px">{{ r.text }}</td>
+                <td>@if (r.tagged) { {{ store.ledgerName(r.ledgerId) }} } @else if (r.sugg?.suggestedLedgerId) { <i class="dim">Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}</i> } @else { <span class="out">Untagged</span> }</td>
+                <td>{{ r.tagged ? r.flatNo : r.sugg?.suggestedFlatNo }}</td>
+                <td class="num">{{ r.amount<0 ? fmt(abs(r.amount)) : '' }}</td>
+                <td class="num">{{ r.amount>0 ? fmt(r.amount) : '' }}</td>
+              </tr>
+            }
+          </tbody>
+          <tfoot><tr style="background:var(--bg)"><td colspan="5"><b>Totals ({{ rows().length }} entries)</b></td><td class="num"><b>{{ fmt(totalOut()) }}</b></td><td class="num"><b>{{ fmt(totalIn()) }}</b></td></tr></tfoot>
+        </table>
       </div>
       <p class="muted" style="text-align:center">{{ rows().length }} entries · in {{ fmt(totalIn()) }} · out {{ fmt(totalOut()) }}</p>
     </div>

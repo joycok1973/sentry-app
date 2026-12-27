@@ -23,7 +23,7 @@ import { dispDate, money, paiseToRupees, rupeesToPaise, todayIso, uuid } from '.
       </div>
       <input class="in searchbox" placeholder="Search vendor, reference, narration" [ngModel]="q()" (ngModelChange)="q.set($event)">
       <p class="muted" style="margin:0 0 8px;font-size:12.5px">A reminder list. Nothing is posted to the books until the bank payment is tagged as an expense.</p>
-      <div class="list">
+      <div class="list only-m">
         @for (i of rows(); track i.id) {
           <div class="item" (click)="view(i)">
             <span class="dot" [class.ok]="i.status==='paid'"></span>
@@ -35,6 +35,23 @@ import { dispDate, money, paiseToRupees, rupeesToPaise, todayIso, uuid } from '.
           </div>
         } @empty { <div class="empty">No invoices here.</div> }
       </div>
+    </div>
+
+    <div class="page only-d" style="padding-top:0;overflow-x:auto">
+      <table class="tbl">
+        <thead><tr><th>Date</th><th>Vendor</th><th>Reference</th><th>Narration</th><th>Files</th><th>Status</th><th class="num">Amount</th></tr></thead>
+        <tbody>
+          @for (i of rows(); track i.id) {
+            <tr class="click" (click)="view(i)">
+              <td style="white-space:nowrap">{{ dd(i.date) }}</td><td><b>{{ i.vendor }}</b></td><td>{{ i.reference }}</td><td>{{ i.narration }}</td>
+              <td>@if (i.attachments.length) { 📎{{ i.attachments.length }} }</td>
+              <td [class.out]="i.status==='pending'">{{ i.status==='paid' ? 'Paid ' + (i.paidDate ? dd(i.paidDate) : '') : 'Pending' }}</td>
+              <td class="num">{{ fmt(i.amount) }}</td>
+            </tr>
+          }
+        </tbody>
+        <tfoot><tr style="background:var(--bg)"><td colspan="6"><b>Total ({{ rows().length }})</b></td><td class="num"><b>{{ fmt(shownTotal()) }}</b></td></tr></tfoot>
+      </table>
     </div>
 
     @if (mode()==='view' && cur(); as i) {
@@ -136,6 +153,7 @@ export class Invoices {
 
   vendors = computed(() => [...new Set(this.store.invoices().map(i => i.vendor))].sort());
   pendingTotal = computed(() => this.store.invoices().filter(i => i.status === 'pending').reduce((s, i) => s + i.amount, 0));
+  shownTotal = computed(() => this.rows().reduce((s, i) => s + i.amount, 0));
   pendingCount = computed(() => this.store.invoices().filter(i => i.status === 'pending').length);
   rows = computed(() => {
     const q = this.q().trim().toLowerCase(), f = this.filter();

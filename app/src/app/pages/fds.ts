@@ -15,7 +15,7 @@ import { dispDate, money, rupeesToPaise, todayIso } from '../core/utils';
     <div class="page">
       <div class="stat" style="margin-bottom:12px"><div class="k">Total FD balance (books)</div><div class="v">₹{{ fmt(total()) }}</div></div>
       <p class="muted">Tag the bank debit that opens or renews an FD to its ledger (Assets → FD), and interest credits to "Interest on Fixed Deposits".</p>
-      <div class="list">
+      <div class="list only-m">
         @for (f of fds(); track f.id) {
           <div class="item" style="cursor:default">
             <div class="main"><div class="t">{{ f.bank }} · {{ f.fdNo }}</div>
@@ -25,6 +25,18 @@ import { dispDate, money, rupeesToPaise, todayIso } from '../core/utils';
         } @empty { <div class="empty">No fixed deposits yet.</div> }
       </div>
     </div>
+    @if (fds().length) {
+      <div class="only-d page" style="padding-top:0;overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Bank</th><th>FD no.</th><th>Start</th><th>Maturity</th><th class="num">Rate</th><th>Status</th><th class="num">Balance</th></tr></thead>
+          <tbody>
+            @for (f of fds(); track f.id) {
+              <tr><td>{{ f.bank }}</td><td>{{ f.fdNo }}</td><td>{{ dd(f.startDate) }}</td><td>{{ dd(f.maturityDate) }}</td><td class="num">{{ f.rate }}%</td><td>{{ f.status }}</td><td class="num">{{ fmt(bal(f.ledgerId)) }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
     @if (form()) {
       <app-sheet (closed)="form.set(false)">
         <h2 style="font-size:17px;margin-bottom:12px">Add fixed deposit</h2>

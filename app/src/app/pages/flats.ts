@@ -24,7 +24,7 @@ import { money, paiseToRupees, rupeesToPaise, todayIso } from '../core/utils';
       }
       @if (msg()) { <div class="banner ok">{{ msg() }}</div> }
       @if (!rows().length) { <div class="empty">No flats yet. Tap ＋ to add one.</div> }
-      <div class="list">
+      <div class="list only-m">
         @for (r of rows(); track r.flat.id) {
           <a class="item" [routerLink]="['/flats', r.flat.flatNo]">
             <div class="main"><div class="t">Flat {{ r.flat.flatNo }} @if (r.flat.ownerName) { <span class="muted">· {{ r.flat.ownerName }}</span> }</div>
@@ -35,6 +35,26 @@ import { money, paiseToRupees, rupeesToPaise, todayIso } from '../core/utils';
         }
       </div>
     </div>
+
+    @if (rows().length) {
+      <div class="only-d page" style="padding-top:0;overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Flat</th><th>Owner</th><th>Tenant</th><th class="num">Monthly</th><th class="num">Demand</th><th class="num">Paid</th><th class="num">Outstanding</th><th></th></tr></thead>
+          <tbody>
+            @for (r of rows(); track r.flat.id) {
+              <tr class="click" [routerLink]="['/flats', r.flat.flatNo]">
+                <td><b>{{ r.flat.flatNo }}</b></td><td>{{ r.flat.ownerName }}</td><td class="dim">{{ r.flat.tenantName }}</td>
+                <td class="num">{{ fmt(r.flat.monthlyMaintenance) }}</td>
+                <td class="num">{{ fmt(r.demanded + r.opening) }}</td><td class="num">{{ fmt(r.received) }}</td>
+                <td class="num" [class.out]="r.outstanding>0" [class.in]="r.outstanding<0"><b>{{ r.outstanding<0 ? 'Adv ' + fmt(-r.outstanding) : fmt(r.outstanding) }}</b></td>
+                <td>@if (store.canEdit()) { <button class="icon-btn" aria-label="Edit flat" (click)="$event.stopPropagation(); edit(r.flat)">✎</button> }</td>
+              </tr>
+            }
+          </tbody>
+          <tfoot><tr style="background:var(--bg)"><td colspan="6"><b>Total outstanding</b></td><td class="num"><b>{{ fmt(total()) }}</b></td><td></td></tr></tfoot>
+        </table>
+      </div>
+    }
 
     @if (form(); as f) {
       <app-sheet (closed)="form.set(null)">

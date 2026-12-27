@@ -42,12 +42,23 @@ import { dispDate, money } from '../core/utils';
             <div class="banner">{{ rowWarnings().length }} row(s) need a look:
               @for (w of rowWarnings().slice(0,4); track w) { <div>• {{ w }}</div> }</div>
           }
-          <div class="list">
+          <div class="list only-m">
             @for (t of p.txns.slice(0, 6); track $index) {
               <div class="item" style="cursor:default"><div class="main"><div class="t">{{ t.narration }}</div><div class="s">{{ dd(t.date) }} · {{ t.cod }}</div></div>
                 <div class="amt" [class.in]="t.credit>0" [class.out]="t.debit>0">{{ t.credit ? '+' + fmt(t.credit) : '−' + fmt(t.debit) }}</div></div>
             }
             @if (p.txns.length > 6) { <div class="item muted" style="cursor:default">… and {{ p.txns.length - 6 }} more</div> }
+          </div>
+          <div class="only-d" style="overflow-x:auto;max-height:420px;overflow-y:auto">
+            <table class="tbl">
+              <thead><tr><th>Date</th><th>Chq no</th><th>Narration (becomes Reference)</th><th>COD</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Balance</th></tr></thead>
+              <tbody>
+                @for (t of p.txns; track $index) {
+                  <tr><td style="white-space:nowrap">{{ dd(t.date) }}</td><td>{{ t.chqNo }}</td><td style="word-break:break-word">{{ t.narration }}</td><td>{{ t.cod }}</td>
+                    <td class="num">{{ t.debit ? fmt(t.debit) : '' }}</td><td class="num">{{ t.credit ? fmt(t.credit) : '' }}</td><td class="num">{{ fmt(t.balance) }}</td></tr>
+                }
+              </tbody>
+            </table>
           </div>
           <div class="row-btns">
             <button class="btn" style="flex:1" [disabled]="!p.txns.length" (click)="confirm()">Import {{ p.txns.length }} rows</button>

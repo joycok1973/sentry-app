@@ -15,7 +15,7 @@ const TYPES: { v: LedgerType; l: string }[] = [
     <app-bar title="Account heads" [back]="true">
       @if (store.canEdit()) { <button class="icon-btn" (click)="edit(null)" aria-label="Add">＋</button> }
     </app-bar>
-    <div class="page">
+    <div class="page"><div class="cols2w">
       @for (g of grouped(); track g.type) {
         <div class="card" style="padding:0;overflow:hidden">
           <h3 style="padding:12px 14px 4px">{{ g.label }}</h3>
@@ -27,7 +27,7 @@ const TYPES: { v: LedgerType; l: string }[] = [
           }
         </div>
       }
-    </div>
+    </div></div>
     @if (form(); as f) {
       <app-sheet (closed)="form.set(null)">
         <h2 style="font-size:17px;margin-bottom:12px">{{ f.id ? 'Edit' : 'New' }} account head</h2>

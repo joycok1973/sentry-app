@@ -17,6 +17,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
 body { overscroll-behavior-y: contain; }
 app-root { display: block; max-width: 480px; margin: 0 auto; min-height: 100dvh; background: var(--bg); position: relative; }
 @media (min-width: 760px) { app-root, .tabs { max-width: 960px; } }
+/* every screen: compact list on phones, ledger-style table when there is room (and on print) */
+.only-d { display: none; }
+@media (min-width: 760px), print { .only-m { display: none !important; } .only-d { display: block; } .grid2.grid4w { grid-template-columns: repeat(4, 1fr); } .cols2w { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; } }
+table.tbl tr.click { cursor: pointer; } table.tbl tr.click:hover td { background: var(--bg); }
+table.tbl td.dim { color: var(--muted); }
 @media (min-width: 520px) { app-root { box-shadow: 0 0 0 1px var(--line), 0 10px 40px rgba(0,0,0,.12); } }
 
 h1, h2, h3 { margin: 0; }
@@ -93,3 +98,4 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; font-vari
 @keyframes sp { to { transform: rotate(360deg); } }
 .searchbox { margin-bottom: 10px; }
 @media print { .tabs, .appbar, .row-btns, .seg, .btn { display: none !important; } app-root { box-shadow: none; max-width: none; } }
+.page:has(+ .only-d.page) { padding-bottom: 0; }

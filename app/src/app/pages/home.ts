@@ -26,7 +26,7 @@ import { money, monthEnd, todayIso } from '../core/utils';
         <a class="banner" routerLink="/opening" style="display:block">Enter opening balances to get correct reports →</a>
       }
 
-      <div class="grid2" style="margin-bottom:12px">
+      <div class="grid2 grid4w" style="margin-bottom:12px">
         <div class="stat"><div class="k">Income (month)</div><div class="v in">{{ fmt(pnl().totalIncome) }}</div></div>
         <div class="stat"><div class="k">Expense (month)</div><div class="v out">{{ fmt(pnl().totalExpense) }}</div></div>
         <div class="stat"><div class="k">Surplus (FY to date)</div><div class="v" [class.out]="ytd().surplus<0">{{ fmt(ytd().surplus) }}</div></div>
