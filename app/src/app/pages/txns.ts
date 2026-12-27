@@ -154,7 +154,7 @@ interface Row {
 export class Txns {
   store = inject(Store);
   private router = inject(Router);
-  filters = [{ k: 'all', l: 'All' }, { k: 'untagged', l: 'To tag' }, { k: 'tagged', l: 'Tagged' }, { k: 'manual', l: 'Manual' }];
+  filters = [{ k: 'all', l: 'All' }, { k: 'untagged', l: 'To tag' }, { k: 'tagged', l: 'Tagged' }, { k: 'bank', l: 'Bank' }, { k: 'manual', l: 'Manual' }];
   filter = signal('all'); q = signal(''); month = signal('');
   splitMode = signal(false); splits = signal<{ flatNo: string; amount: number | null }[]>([]);
   sel = signal<BankTxn | null>(null); narr = signal(''); ledger = signal(''); flat = signal(''); applyAll = signal(true);
@@ -185,6 +185,7 @@ export class Txns {
       if (f === 'untagged' && r.tagged) return false;
       if (f === 'tagged' && !(r.tagged && r.kind === 'bank')) return false;
       if (f === 'manual' && r.kind !== 'manual') return false;
+      if (f === 'bank' && r.kind !== 'bank') return false;
       if (mo && !r.date.startsWith(mo)) return false;
       if (q && !(r.text.toLowerCase().includes(q) || (r.ref ?? '').toLowerCase().includes(q) || (r.flatNo ?? '').toLowerCase() === q || this.store.ledgerName(r.ledgerId).toLowerCase().includes(q)
         || (Math.abs(r.amount) / 100).toString().includes(q))) return false;
