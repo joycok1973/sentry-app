@@ -12,7 +12,7 @@ import { money, paiseToRupees, rupeesToPaise } from '../core/utils';
     <app-bar title="Opening balances" [back]="true" />
     <div class="page">
       <div class="banner">Balances at the start of <b>{{ store.fyLabel() }}</b> ({{ store.range().from }}). Enter positive amounts as <b>Debit</b> (assets) or <b>Credit</b> (liabilities / funds).
-        Any difference goes to the General Fund automatically. Flat dues are entered on each flat.</div>
+        Any difference goes to the General Fund automatically. Flat dues are entered under More → Old dues (brought forward).</div>
       <div class="card">
         <table class="tbl"><thead><tr><th>Ledger</th><th class="num">Debit ₹</th><th class="num">Credit ₹</th></tr></thead>
           <tbody>

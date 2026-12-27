@@ -22,6 +22,7 @@ export const routes: Routes = [
       { path: 'more', loadComponent: () => import('./pages/more').then(m => m.More) },
       { path: 'entry', loadComponent: () => import('./pages/entry').then(m => m.Entry) },
       { path: 'flats', loadComponent: () => import('./pages/flats').then(m => m.Flats) },
+      { path: 'old-dues', loadComponent: () => import('./pages/old-dues').then(m => m.OldDues) },
       { path: 'invoices', loadComponent: () => import('./pages/invoices').then(m => m.Invoices) },
       { path: 'statement', loadComponent: () => import('./pages/statement').then(m => m.Statement) },
       { path: 'flats/:no', loadComponent: () => import('./pages/flat-detail').then(m => m.FlatDetail) },
