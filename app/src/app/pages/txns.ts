@@ -9,7 +9,7 @@ import { BankTxn } from '../core/models';
 
 interface Row {
   kind: 'bank' | 'manual'; id: string; date: string; text: string; amount: number;
-  ledgerId?: string; flatNo?: string; tagged: boolean; sugg?: BankTxn; chq?: string; ref?: string;
+  ledgerId?: string; flatNo?: string; tagged: boolean; sugg?: BankTxn; chq?: string; ref?: string; auto?: boolean;
 }
 
 @Component({
@@ -45,7 +45,7 @@ interface Row {
             <div class="main">
               <div class="t">{{ r.text }}</div>
               <div class="s">{{ dd(r.date) }}@if (r.chq) { · Chq {{ r.chq }} }
-                @if (r.tagged) { · {{ store.ledgerName(r.ledgerId) }}@if (r.flatNo) { · Flat {{ r.flatNo }} } }
+                @if (r.tagged) { · {{ store.ledgerName(r.ledgerId) }}@if (r.flatNo) { · Flat {{ r.flatNo }} }@if (r.auto) { · <i>auto</i> } }
                 @else if (r.sugg?.suggestedLedgerId) { · <i>Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}@if (r.sugg!.suggestedFlatNo) { · {{ r.sugg!.suggestedFlatNo }} }</i> }
               </div>
             </div>
@@ -177,7 +177,7 @@ export class Txns {
     const fy = this.store.fy()!;
     const b = fy.bankTxns.filter(t => !t.deleted).map<Row>(t => ({
       kind: 'bank', id: t.id, date: t.date, text: t.narration && t.narration !== t.reference ? t.narration : payerLabel(t), amount: t.credit - t.debit, ledgerId: t.ledgerId, flatNo: t.splits?.length ? t.splits.map(x => x.flatNo).join(' + ') : t.flatNo,
-      tagged: t.status === 'tagged', sugg: t, chq: t.chqNo, ref: t.reference,
+      tagged: t.status === 'tagged', sugg: t, chq: t.chqNo, ref: t.reference, auto: t.tagSource === 'auto',
     }));
     const m = fy.manualTxns.filter(t => !t.deleted).map<Row>(t => ({
       kind: 'manual', id: t.id, date: t.date, text: t.narration, amount: t.type === 'income' ? t.amount : -t.amount,

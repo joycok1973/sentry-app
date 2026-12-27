@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AppBar } from '../ui';
 import { ImportSummary, Store } from '../core/store.service';
@@ -8,7 +9,7 @@ import { dispDate, money } from '../core/utils';
 
 @Component({
   selector: 'app-import',
-  imports: [AppBar, RouterLink],
+  imports: [AppBar, RouterLink, FormsModule],
   template: `
     <app-bar title="Upload statement" />
     <div class="page">
@@ -60,6 +61,9 @@ import { dispDate, money } from '../core/utils';
               </tbody>
             </table>
           </div>
+          <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+            <input type="checkbox" [ngModel]="autoTag()" (ngModelChange)="autoTag.set($event)"> Tag entries automatically when they match earlier tagged entries
+          </label>
           <div class="row-btns">
             <button class="btn" style="flex:1" [disabled]="!p.txns.length" (click)="confirm()">Import {{ p.txns.length }} rows</button>
             <button class="btn ghost" (click)="reset()">Cancel</button>
@@ -73,6 +77,7 @@ import { dispDate, money } from '../core/utils';
               <div class="stat"><div class="k">New</div><div class="v in">{{ s.added }}</div></div>
               <div class="stat"><div class="k">Already present</div><div class="v">{{ s.duplicates }}</div></div>
             </div>
+            <div class="banner ok" style="margin-top:10px"><b>{{ s.autoTagged }}</b> of {{ s.added }} new entries were tagged automatically from earlier tagging.@if (s.added - s.autoTagged > 0) { <b>{{ s.added - s.autoTagged }}</b> need your review. }</div>
             @if (s.otherYear) { <div class="banner" style="margin-top:10px">{{ s.otherYear }} row(s) fall in another financial year and were skipped. Switch the year in More to import them.</div> }
             @if (s.fileSeen) { <div class="banner" style="margin-top:10px">This exact file had been uploaded before.</div> }
           </div>
@@ -113,8 +118,9 @@ export class ImportPage {
       this.error.set('Could not read this PDF: ' + (e instanceof Error ? e.message : e));
     } finally { this.busy.set(false); (ev.target as HTMLInputElement).value = ''; }
   }
+  autoTag = signal(true);
   confirm() {
-    const s = this.store.importStatement(this.parsed()!, this.fileName(), this.hash);
+    const s = this.store.importStatement(this.parsed()!, this.fileName(), this.hash, this.autoTag());
     this.parsed.set(null); this.done.set(s);
   }
   setOpening(p: number) { this.store.setOpening('BANK', undefined, p > 0 ? p : 0, p < 0 ? -p : 0); this.done.update(d => ({ ...d!, opening: undefined })); }

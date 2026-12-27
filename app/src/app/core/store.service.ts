@@ -17,7 +17,7 @@ interface CacheEntry<T> { data: T; sha?: string; dirty: boolean; }
 
 export interface ImportSummary {
   total: number; added: number; duplicates: number; otherYear: number; warnings: string[];
-  opening?: number; importId?: string; fileSeen: boolean;
+  opening?: number; importId?: string; fileSeen: boolean; autoTagged: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -195,7 +195,7 @@ export class Store {
   }
 
   // ---------- domain actions ----------
-  importStatement(p: ParsedStatement, fileName: string, fileHash: string): ImportSummary {
+  importStatement(p: ParsedStatement, fileName: string, fileHash: string, autoTag = true): ImportSummary {
     const fy = this.fy()!, master = this.master()!, label = this.fyLabel(), sm = this.cfg().fyStartMonth;
     const seen = new Set(fy.bankTxns.map(t => t.fp));
     const importId = uuid();
@@ -214,9 +214,14 @@ export class Store {
       fresh.push(bt);
     }
     const history = fy.bankTxns.filter(t => !t.deleted);
+    let autoTagged = 0;
     fresh.forEach((t, i) => {
       const s = suggest(t, master, history);
       if (s) { t.suggestedLedgerId = s.ledgerId; t.suggestedFlatNo = s.flatNo; t.confidence = s.confidence; t.reason = s.reason; }
+      // tag straight away when it matches something tagged before with high confidence (and a flat is known where one is needed)
+      if (autoTag && s && s.confidence >= 0.9 && (!master.ledgers.find(l => l.id === s.ledgerId)?.isFlatLedger || s.flatNo)) {
+        t.ledgerId = s.ledgerId; t.flatNo = s.flatNo; t.status = 'tagged'; t.tagSource = 'auto'; autoTagged++;
+      }
       if (/^CHARGES FOR/i.test(t.reference)) {   // pair a bank charge with the adjacent NEFT
         const next = fresh[i + 1], prev = fresh[i - 1];
         const mate = next && /^NEFT|^RTGS/i.test(next.reference) ? next : prev && /^NEFT|^RTGS/i.test(prev.reference) ? prev : undefined;
@@ -226,7 +231,7 @@ export class Store {
     const sum: ImportSummary = {
       total: p.txns.length, added: fresh.length, duplicates: dup, otherYear: other,
       warnings: p.warnings, opening: p.openingBalance, importId,
-      fileSeen: fy.imports.some(i => !i.deleted && i.fileHash === fileHash),
+      fileSeen: fy.imports.some(i => !i.deleted && i.fileHash === fileHash), autoTagged,
     };
     if (fresh.length || !sum.fileSeen) {
       this.editFy(`Import statement ${p.periodFrom ?? ''} to ${p.periodTo ?? ''} (${fresh.length} new)`, d => {
