@@ -79,14 +79,15 @@ type Tab = 'tb' | 'pl' | 'bs' | 'fo';
         }
         @case ('fo') {
           <div class="card"><table class="tbl">
-            <thead><tr><th>Flat</th><th class="num">Billed</th><th class="num">Paid</th><th class="num">Due</th></tr></thead>
+            <thead><tr><th>Flat</th><th class="hide-m">Owner</th><th class="num">Billed</th><th class="num">Paid</th><th class="num">Due</th></tr></thead>
             <tbody>
               @for (r of fo(); track r.flat.id) {
-                <tr><td><a [routerLink]="['/flats', r.flat.flatNo]"><b>{{ r.flat.flatNo }}</b><br><span class="muted">{{ r.flat.ownerName }}</span></a></td>
+                <tr><td><a [routerLink]="['/flats', r.flat.flatNo]"><b>{{ r.flat.flatNo }}</b><br><span class="muted only-m" style="display:inline">{{ r.flat.ownerName || 'no owner name' }}</span></a></td>
+                  <td class="hide-m">{{ r.flat.ownerName || '—' }}</td>
                   <td class="num">{{ f0(r.opening + r.demanded) }}</td><td class="num">{{ f0(r.received) }}</td>
                   <td class="num" [class.out]="r.outstanding>0"><b>{{ r.outstanding<0 ? 'Adv ' + f0(-r.outstanding) : f0(r.outstanding) }}</b>@if (r.outstanding>0) { <br><span class="muted">{{ r.monthsDue.toFixed(1) }} mo</span> }</td></tr>
               }
-              <tr class="tot"><td>Total</td><td class="num">{{ f0(foTotal('opening') + foTotal('demanded')) }}</td>
+              <tr class="tot"><td>Total</td><td class="hide-m"></td><td class="num">{{ f0(foTotal('opening') + foTotal('demanded')) }}</td>
                 <td class="num">{{ f0(foTotal('received')) }}</td><td class="num">{{ f0(foTotal('outstanding')) }}</td></tr>
             </tbody></table>
           </div>

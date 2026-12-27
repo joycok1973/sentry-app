@@ -99,3 +99,4 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; font-vari
 .searchbox { margin-bottom: 10px; }
 @media print { .tabs, .appbar, .row-btns, .seg, .btn { display: none !important; } app-root { box-shadow: none; max-width: none; } }
 .page:has(+ .only-d.page) { padding-bottom: 0; }
+@media (max-width: 759px) { .hide-m { display: none; } }
