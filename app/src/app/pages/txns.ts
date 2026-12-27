@@ -4,7 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { payerKeys, payerLabel } from '../core/tagging';
-import { dispDate, money, monthName, paiseToRupees, rupeesToPaise } from '../core/utils';
+import { dispDate, downloadCsv, money, monthName, paiseToRupees, rupeesToPaise } from '../core/utils';
 import { BankTxn } from '../core/models';
 
 interface Row {
@@ -17,6 +17,7 @@ interface Row {
   imports: [AppBar, Sheet, FormsModule, RouterLink],
   template: `
     <app-bar title="Entries">
+      <button class="icon-btn" (click)="download()" aria-label="Download CSV" title="Download the entries shown">⇩</button>
       @if (store.canEdit()) { <a class="icon-btn" routerLink="/entry" aria-label="Add">＋</a> }
     </app-bar>
     <div class="page">
@@ -248,6 +249,20 @@ export class Txns {
     this.store.tag(ids, this.ledger(), this.isFlatLedger() ? this.flat() : undefined);
     this.store.setNarration(t.id, this.narr().trim());
     this.sel.set(null);
+  }
+  /** CSV of the entries currently listed (respects the filter, search and month). Opens in Excel. */
+  download() {
+    const f = (p: number) => (p / 100).toFixed(2);
+    const bank = new Map(this.store.fy()!.bankTxns.map(t => [t.id, t]));
+    const data = this.rows().map(r => {
+      const t = bank.get(r.id);
+      const account = r.tagged ? this.store.ledgerName(r.ledgerId) : '';
+      return [r.date, t?.chqNo ?? '', t?.reference ?? '', t ? t.narration : r.text, account, r.flatNo ?? '',
+        r.amount < 0 ? f(-r.amount) : '', r.amount > 0 ? f(r.amount) : '', r.tagged ? 'Tagged' : 'Untagged', r.kind === 'manual' ? 'Manual' : 'Bank'];
+    });
+    downloadCsv(`entries-${this.store.fyLabel()}${this.filter() !== 'all' ? '-' + this.filter() : ''}.csv`, [
+      ['Date', 'Chq no', 'Reference', 'Narration', 'Account head', 'Flat', 'Debit', 'Credit', 'Status', 'Source'], ...data,
+      ['', '', '', 'Total', '', '', f(this.totalOut()), f(this.totalIn()), '', '']]);
   }
   matchInv(t: BankTxn) { return this.store.invoices().filter(i => i.status === 'pending' && i.amount === t.debit); }
   payInvoice(id: string, t: BankTxn) { this.store.markInvoicePaid(id, t.date, t.reference.slice(0, 60), t.id); }
