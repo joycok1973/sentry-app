@@ -27,7 +27,9 @@ export function payerKeys(t: Pick<BankTxn, 'reference' | 'narration' | 'credit' 
     if (name) keys.push(`IMPS:${name}`);
   } else if ((m = /^(NEFT|RTGS)-[A-Z]+-[A-Z0-9]+-([^-\/]+)/.exec(n))) {
     keys.push(`${m[1]}:${m[2].trim()}`);
-  } else if (/^(TO|BY) CASH/.test(n)) {
+  } else if (/^BY CASH/.test(n)) {
+    // a cash deposit says who paid it in, not what it is for: never learn or match on it
+  } else if (/^TO CASH/.test(n)) {
     keys.push(n.replace(/\d+/g, '').trim());
     keys.push(n.slice(0, 7));
   } else if (n.startsWith('CHARGES FOR')) {
@@ -65,6 +67,11 @@ export function suggest(t: BankTxn, master: Master, history: BankTxn[]): Suggest
   const flatIn = flatFromNarration(textOf(t), flatList);
   const isFlatLedger = (id: string) => !!master.ledgers.find(l => l.id === id)?.isFlatLedger;
   const dir = t.credit ? 'cr' : 'dr';
+
+  // cash deposits ("BY CASH <name>") can be any kind of income: no guessing, only a flat number written in the text
+  if (/^BY CASH/.test(clean(refOf(t)))) {
+    return flatIn && t.credit ? { ledgerId: 'MAINT_RECV', flatNo: flatIn, confidence: 0.8, reason: `Flat ${flatIn} in narration` } : undefined;
+  }
 
   // 1. a payer confirmed before
   for (const key of payerKeys(t)) {
