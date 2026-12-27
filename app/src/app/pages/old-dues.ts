@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { FlatDue } from '../core/models';
@@ -119,6 +120,12 @@ export class OldDues {
   prevFyEnd() {
     const [y, m, d] = this.store.range().from.split('-').map(Number);
     return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+  }
+
+  constructor() {
+    const id = inject(ActivatedRoute).snapshot.queryParamMap.get('id');   // coming from a ledger row in Reports
+    const d = id ? this.store.fy()?.flatDues.find(x => x.id === id) : undefined;
+    if (d) this.edit(d);
   }
 
   add() {

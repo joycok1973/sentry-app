@@ -22,7 +22,7 @@ import { StatementView } from './statement-view';
       }
       <div class="row-btns" style="margin-bottom:12px">
         @if (store.canEdit()) { <a class="btn small ghost" routerLink="/old-dues">Pending MMC entry</a> }
-        <a class="btn small ghost" [routerLink]="['/statement']" [queryParams]="{ ledger: 'MAINT_RECV', flat: no }">Custom period</a>
+        <a class="btn small ghost" [routerLink]="['/reports']" [queryParams]="{ tab: 'ledger', ledger: 'MAINT_RECV', flat: no }">Custom period</a>
       </div>
       <p class="muted" style="margin:0 0 8px">Statement of account · MMC · {{ store.fyLabel() }}</p>
       <app-statement-view [st]="st()" />

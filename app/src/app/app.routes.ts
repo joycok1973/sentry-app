@@ -24,7 +24,7 @@ export const routes: Routes = [
       { path: 'flats', loadComponent: () => import('./pages/flats').then(m => m.Flats) },
       { path: 'old-dues', loadComponent: () => import('./pages/old-dues').then(m => m.OldDues) },
       { path: 'invoices', loadComponent: () => import('./pages/invoices').then(m => m.Invoices) },
-      { path: 'statement', loadComponent: () => import('./pages/statement').then(m => m.Statement) },
+      { path: 'statement', redirectTo: 'reports' },
       { path: 'flats/:no', loadComponent: () => import('./pages/flat-detail').then(m => m.FlatDetail) },
       { path: 'ledgers', loadComponent: () => import('./pages/ledgers').then(m => m.Ledgers) },
       { path: 'opening', loadComponent: () => import('./pages/opening').then(m => m.Opening) },

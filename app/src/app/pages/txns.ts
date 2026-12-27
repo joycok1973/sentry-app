@@ -166,8 +166,11 @@ export class Txns {
   fmt = money; dd = dispDate; mn = monthName; abs = Math.abs;
 
   constructor() {
-    const f = inject(ActivatedRoute).snapshot.queryParamMap.get('f');
+    const qp = inject(ActivatedRoute).snapshot.queryParamMap;
+    const f = qp.get('f');
     if (f) this.filter.set(f);
+    const openId = qp.get('open');   // coming from a ledger row in Reports
+    if (openId && this.store.fy()?.bankTxns.some(t => t.id === openId)) this.open({ kind: 'bank', id: openId } as Row);
   }
 
   private all = computed<Row[]>(() => {

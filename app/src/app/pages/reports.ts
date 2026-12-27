@@ -1,28 +1,37 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ReportNav } from '../core/report-nav';
+import { StmtRow } from '../core/statement';
 import { AppBar } from '../ui';
+import { Ledger } from './ledger';
 import { Store } from '../core/store.service';
 import { balanceSheet, flatOutstanding, incomeExpenditure, trialBalance } from '../core/ledger-engine';
 import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils';
 
-type Tab = 'tb' | 'pl' | 'bs' | 'fo';
 
 @Component({
   selector: 'app-reports',
-  imports: [AppBar, FormsModule, RouterLink],
+  imports: [AppBar, FormsModule, RouterLink, Ledger],
   template: `
     <app-bar title="Reports">
-      <button class="icon-btn" (click)="csv()" aria-label="Download CSV">⇩</button>
-      <button class="icon-btn" (click)="print()" aria-label="Print">🖶</button>
+      @if (tab()!=='ledger') { <button class="icon-btn" (click)="csv()" aria-label="Download CSV">⇩</button>
+      <button class="icon-btn" (click)="print()" aria-label="Print">🖶</button> }
     </app-bar>
     <div class="page">
+      <div class="row-btns" style="margin-bottom:8px;align-items:center">
+        <button class="btn small ghost" [disabled]="!nav.canBack()" (click)="nav.goBack()">‹ Back</button>
+        <button class="btn small ghost" [disabled]="!nav.canForward()" (click)="nav.goForward()">Forward ›</button>
+        <span class="muted" style="font-size:12.5px">Tap any account, flat or entry to drill down</span>
+      </div>
       <div class="seg">
+        <button [class.on]="tab()==='ledger'" (click)="tab.set('ledger')">Ledger</button>
         <button [class.on]="tab()==='tb'" (click)="tab.set('tb')">Trial Bal.</button>
         <button [class.on]="tab()==='pl'" (click)="tab.set('pl')">P&amp;L</button>
         <button [class.on]="tab()==='bs'" (click)="tab.set('bs')">Bal. Sheet</button>
         <button [class.on]="tab()==='fo'" (click)="tab.set('fo')">Flats Due</button>
       </div>
+      @if (tab()==='ledger') { <app-ledger [(ledger)]="nav.lgLedger" [(flat)]="nav.lgFlat" [(from)]="nav.lgFrom" [(to)]="nav.lgTo" (entry)="openEntry($event)" /> } @else {
       <div class="row-btns" style="margin-bottom:12px;align-items:center">
         @if (tab()==='pl') {
           <select class="in" style="flex:1" [ngModel]="from()" (ngModelChange)="from.set($event)">
@@ -44,7 +53,7 @@ type Tab = 'tb' | 'pl' | 'bs' | 'fo';
           <div class="card"><table class="tbl">
             <thead><tr><th>Ledger</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
             <tbody>
-              @for (r of tb().rows; track r.ledger.id) { <tr><td><a [routerLink]="['/statement']" [queryParams]="{ ledger: r.ledger.id }">{{ r.ledger.name }} ›</a></td><td class="num">{{ r.dr ? fmt(r.dr) : '' }}</td><td class="num">{{ r.cr ? fmt(r.cr) : '' }}</td></tr> }
+              @for (r of tb().rows; track r.ledger.id) { <tr><td><a href="javascript:void(0)" (click)="drill(r.ledger.id)">{{ r.ledger.name }} ›</a></td><td class="num">{{ r.dr ? fmt(r.dr) : '' }}</td><td class="num">{{ r.cr ? fmt(r.cr) : '' }}</td></tr> }
               <tr class="tot"><td>Total</td><td class="num">{{ fmt(tb().totalDr) }}</td><td class="num">{{ fmt(tb().totalCr) }}</td></tr>
             </tbody></table>
             @if (tb().totalDr !== tb().totalCr) { <div class="banner err" style="margin-top:10px">Trial balance does not tally!</div> }
@@ -52,10 +61,10 @@ type Tab = 'tb' | 'pl' | 'bs' | 'fo';
         }
         @case ('pl') {
           <div class="card"><h3>Income</h3><table class="tbl"><tbody>
-            @for (g of pl().income; track g.name) { @for (r of g.rows; track r.ledger.id) { <tr><td>{{ r.ledger.name }}</td><td class="num">{{ fmt(r.amount) }}</td></tr> } }
+            @for (g of pl().income; track g.name) { @for (r of g.rows; track r.ledger.id) { <tr><td><a href="javascript:void(0)" (click)="drillPl(r.ledger.id)">{{ r.ledger.name }} ›</a></td><td class="num">{{ fmt(r.amount) }}</td></tr> } }
             <tr class="tot"><td>Total income</td><td class="num">{{ fmt(pl().totalIncome) }}</td></tr></tbody></table></div>
           <div class="card"><h3>Expenditure</h3><table class="tbl"><tbody>
-            @for (g of pl().expense; track g.name) { @for (r of g.rows; track r.ledger.id) { <tr><td>{{ r.ledger.name }}</td><td class="num">{{ fmt(r.amount) }}</td></tr> } }
+            @for (g of pl().expense; track g.name) { @for (r of g.rows; track r.ledger.id) { <tr><td><a href="javascript:void(0)" (click)="drillPl(r.ledger.id)">{{ r.ledger.name }} ›</a></td><td class="num">{{ fmt(r.amount) }}</td></tr> } }
             <tr class="tot"><td>Total expenditure</td><td class="num">{{ fmt(pl().totalExpense) }}</td></tr></tbody></table></div>
           <div class="card"><table class="tbl"><tbody>
             <tr class="tot"><td>{{ pl().surplus >= 0 ? 'Surplus' : 'Deficit' }}</td><td class="num" [class.in]="pl().surplus>=0" [class.out]="pl().surplus<0">{{ fmt(abs(pl().surplus)) }}</td></tr></tbody></table></div>
@@ -64,14 +73,14 @@ type Tab = 'tb' | 'pl' | 'bs' | 'fo';
           <div class="card"><h3>Liabilities &amp; Funds</h3><table class="tbl"><tbody>
             @for (g of bs().liabilities; track g.name) {
               <tr class="grp"><td colspan="2">{{ g.name }}</td></tr>
-              @for (r of g.rows; track r.ledger.id) { <tr><td>{{ r.ledger.name }}</td><td class="num">{{ fmt(r.amount) }}</td></tr> }
+              @for (r of g.rows; track r.ledger.id) { <tr><td><a href="javascript:void(0)" (click)="drill(r.ledger.id)">{{ r.ledger.name }} ›</a></td><td class="num">{{ fmt(r.amount) }}</td></tr> }
             }
             <tr><td>Surplus / (deficit) for the year</td><td class="num">{{ fmt(bs().surplus) }}</td></tr>
             <tr class="tot"><td>Total</td><td class="num">{{ fmt(bs().totalLiabilities) }}</td></tr></tbody></table></div>
           <div class="card"><h3>Assets</h3><table class="tbl"><tbody>
             @for (g of bs().assets; track g.name) {
               <tr class="grp"><td colspan="2">{{ g.name }}</td></tr>
-              @for (r of g.rows; track r.ledger.id) { <tr><td>{{ r.ledger.name }}</td><td class="num">{{ fmt(r.amount) }}</td></tr> }
+              @for (r of g.rows; track r.ledger.id) { <tr><td><a href="javascript:void(0)" (click)="drill(r.ledger.id)">{{ r.ledger.name }} ›</a></td><td class="num">{{ fmt(r.amount) }}</td></tr> }
             }
             <tr class="tot"><td>Total</td><td class="num">{{ fmt(bs().totalAssets) }}</td></tr></tbody></table>
             @if (bs().totalAssets !== bs().totalLiabilities) { <div class="banner err" style="margin-top:10px">Balance sheet does not tally.</div> }
@@ -82,7 +91,7 @@ type Tab = 'tb' | 'pl' | 'bs' | 'fo';
             <thead><tr><th>Flat</th><th class="hide-m">Owner</th><th class="num">Billed</th><th class="num">Paid</th><th class="num">Due</th></tr></thead>
             <tbody>
               @for (r of fo(); track r.flat.id) {
-                <tr><td><a [routerLink]="['/flats', r.flat.flatNo]"><b>{{ r.flat.flatNo }}</b><br><span class="muted only-m" style="display:inline">{{ r.flat.ownerName || 'no owner name' }}</span></a></td>
+                <tr><td><a href="javascript:void(0)" (click)="drillFlat(r.flat.flatNo)"><b>{{ r.flat.flatNo }}</b><br><span class="muted only-m" style="display:inline">{{ r.flat.ownerName || 'no owner name' }}</span></a></td>
                   <td class="hide-m">{{ r.flat.ownerName || '—' }}</td>
                   <td class="num">{{ f0(r.opening + r.demanded) }}</td><td class="num">{{ f0(r.received) }}</td>
                   <td class="num" [class.out]="r.outstanding>0"><b>{{ r.outstanding<0 ? 'Adv ' + f0(-r.outstanding) : f0(r.outstanding) }}</b>@if (r.outstanding>0) { <br><span class="muted">{{ r.monthsDue.toFixed(1) }} mo</span> }</td></tr>
@@ -93,6 +102,7 @@ type Tab = 'tb' | 'pl' | 'bs' | 'fo';
           </div>
         }
       }
+      }
     </div>
   `,
 })
@@ -100,9 +110,26 @@ export class Reports {
   store = inject(Store);
   fmt = money; mn = monthName; abs = Math.abs;
   f0 = (p: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(p / 100);
-  tab = signal<Tab>('tb');
-  upto = signal(this.defaultMonth());
-  from = signal(this.store.range().from);
+  nav = inject(ReportNav); private router = inject(Router);
+  tab = this.nav.tab; upto = this.nav.upto; from = this.nav.from;
+  constructor() {
+    const q = inject(ActivatedRoute).snapshot.queryParamMap;
+    if (q.get('tab') === 'ledger') { this.tab.set('ledger'); this.nav.lgLedger.set(q.get('ledger') ?? 'BANK'); this.nav.lgFlat.set(q.get('flat') ?? ''); this.nav.lgFrom.set(''); this.nav.lgTo.set(''); }
+    if (!this.store.months().includes(this.upto())) this.upto.set(this.defaultMonth());
+    if (!this.from()) this.from.set(this.store.range().from);
+  }
+  drill(id: string) { this.nav.drillLedger(id, '', '', this.upto()); window.scrollTo(0, 0); }
+  drillPl(id: string) {
+    const f = this.from().slice(0, 7);
+    this.nav.drillLedger(id, '', this.from() === this.store.range().from ? '' : f, this.upto()); window.scrollTo(0, 0);
+  }
+  drillFlat(flatNo: string) { this.nav.drillLedger('MAINT_RECV', flatNo, '', this.upto()); window.scrollTo(0, 0); }
+  /** From a ledger row to the entry it came from. */
+  openEntry(r: StmtRow) {
+    if (r.ref === 'bank') this.router.navigate(['/txns'], { queryParams: { open: r.refId } });
+    else if (r.ref === 'manual') this.router.navigate(['/entry'], { queryParams: { id: r.refId } });
+    else if (r.ref === 'flatdue') this.router.navigate(['/old-dues'], { queryParams: { id: r.refId } });
+  }
 
   private defaultMonth() {
     const t = todayIso().slice(0, 7), ms = this.store.months();
