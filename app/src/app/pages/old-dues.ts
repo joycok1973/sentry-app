@@ -115,8 +115,14 @@ export class OldDues {
     return out;
   });
 
+  /** Last day of the previous financial year, e.g. 2026-03-31 for FY 2026-27. */
+  prevFyEnd() {
+    const [y, m, d] = this.store.range().from.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+  }
+
   add() {
-    this.editId.set(''); this.flatNo.set(this.flatFilter()); this.kind.set('due'); this.date.set(''); this.amount.set(null);
+    this.editId.set(''); this.flatNo.set(this.flatFilter()); this.kind.set('due'); this.date.set(this.prevFyEnd()); this.amount.set(null);
     this.reference.set(''); this.narration.set(''); this.err.set(''); this.form.set(true);
   }
   edit(d: FlatDue) {
