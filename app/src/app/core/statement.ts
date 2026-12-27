@@ -20,3 +20,18 @@ export function buildStatement(lines: Line[], ledgerId: string, from: string, to
     });
   return { opening, rows, totalDr, totalCr, closing: run };
 }
+
+export interface PendingItem { date: string; narration: string; reference: string; billed: number; paid: number; pending: number; }
+
+/** Splits a flat's outstanding into its individual bills: payments and advances are applied to the oldest bill first. */
+export function pendingBreakdown(lines: Line[], flatNo: string, to: string): { items: PendingItem[]; advance: number } {
+  const mine = lines.filter(l => l.ledgerId === 'MAINT_RECV' && l.flatNo === flatNo && l.date <= to);
+  const bills = mine.filter(l => l.dr > 0).sort((a, b) => a.date.localeCompare(b.date));
+  let credit = mine.reduce((s, l) => s + l.cr, 0);
+  const items: PendingItem[] = [];
+  for (const b of bills) {
+    const paid = Math.min(credit, b.dr); credit -= paid;
+    if (b.dr - paid > 0) items.push({ date: b.date, narration: b.narration, reference: b.reference ?? '', billed: b.dr, paid, pending: b.dr - paid });
+  }
+  return { items, advance: credit };
+}

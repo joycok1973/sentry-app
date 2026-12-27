@@ -3,7 +3,7 @@ import * as pdfjs from '../node_modules/pdfjs-dist/legacy/build/pdf.mjs';
 import { parseStatement } from '../src/app/core/statement-parser';
 import { newMaster, newFy } from '../src/app/core/seed';
 import { suggest, payerKeys } from '../src/app/core/tagging';
-import { buildStatement } from '../src/app/core/statement';
+import { buildStatement, pendingBreakdown } from '../src/app/core/statement';
 import { buildLines, trialBalance, balanceSheet, incomeExpenditure, flatOutstanding } from '../src/app/core/ledger-engine';
 import { txnFingerprint } from '../src/app/core/utils';
 import { BankTxn } from '../src/app/core/models';
@@ -73,3 +73,14 @@ assert(stBank.closing === st.closingBalance, 'bank ledger statement closing equa
 assert(stBank.rows.find(r => r.ref === 'bank')!.reference.startsWith('NEFT-ICIC'), 'bank ledger rows carry the bank reference');
 const stMonth = buildStatement(lines, 'BANK', '2026-04-10', '2026-04-30');
 assert(stMonth.opening + stMonth.totalDr - stMonth.totalCr === stMonth.closing, 'period statement b/f + movement = closing');
+
+// pending split: two unpaid months show as two records, oldest paid first
+{
+  const f: any = { schema: 1, fy: '2026-27', openingBalances: [], imports: [], bankTxns: [], manualTxns: [], demands: [], flatDues: [] };
+  for (const mo of ['2026-04', '2026-05', '2026-06']) f.demands.push({ id: 'd-9Z-' + mo, flatNo: '9Z', month: mo, amount: 375000, rev: 1, updatedAt: '', updatedBy: '' });
+  f.manualTxns.push({ id: 'm1', date: '2026-04-06', narration: 'part', amount: 200000, type: 'income', ledgerId: 'MAINT_RECV', flatNo: '9Z', mode: 'bank', rev: 1, updatedAt: '', updatedBy: '' });
+  const pl = buildLines(master, f, '2026-04-01');
+  const pb = pendingBreakdown(pl, '9Z', '2027-03-31');
+  assert(pb.items.length === 3 && pb.items[0].pending === 175000 && pb.items[1].pending === 375000, 'part payment clears oldest month first: Apr 1750 + May 3750 + Jun 3750 pending');
+  assert(pb.items.reduce((a, i) => a + i.pending, 0) === 925000, 'pending records add up to the flat outstanding');
+}

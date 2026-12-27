@@ -3,9 +3,9 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
-import { buildStatement, StmtRow } from '../core/statement';
+import { buildStatement, pendingBreakdown, StmtRow } from '../core/statement';
 import { FlatDue } from '../core/models';
-import { downloadCsv, money, paiseToRupees, rupeesToPaise, uuid } from '../core/utils';
+import { dispDate, downloadCsv, money, paiseToRupees, rupeesToPaise, uuid } from '../core/utils';
 import { StatementView } from './statement-view';
 
 @Component({
@@ -22,13 +22,41 @@ import { StatementView } from './statement-view';
           <div class="v">₹{{ fmt(abs(st().closing)) }}</div>
           <div class="k">{{ st().closing > 0 ? 'outstanding' : st().closing < 0 ? 'advance' : 'nothing due' }}</div></div>
       }
+      @if (pend().items.length) {
+        <div class="card">
+          <h3>Pending — {{ pend().items.length }} {{ pend().items.length === 1 ? 'record' : 'records' }}</h3>
+          @for (p of pend().items; track $index) {
+            <div class="item" style="cursor:default;padding:8px 0">
+              <div class="main"><div class="t">{{ p.narration }}</div>
+                <div class="s">{{ dd(p.date) }}@if (p.reference) { · {{ p.reference }} }@if (p.paid) { · billed {{ fmt(p.billed) }}, paid {{ fmt(p.paid) }} }</div></div>
+              <div class="amt out">{{ fmt(p.pending) }}</div>
+            </div>
+          }
+        </div>
+      } @else if (pend().advance > 0) {
+        <div class="banner ok">Advance of ₹{{ fmt(pend().advance) }} available</div>
+      }
       <div class="row-btns" style="margin-bottom:12px">
-        @if (store.canEdit()) { <button class="btn small" style="flex:1" (click)="add()">＋ Arrears / advance entry</button> }
+        @if (store.canEdit()) { <button class="btn small" style="flex:1" (click)="add()">＋ Arrears / advance entry</button>
+          <button class="btn small ghost" (click)="openMonths()">＋ Pending months</button> }
         <a class="btn small ghost" [routerLink]="['/statement']" [queryParams]="{ ledger: 'MAINT_RECV', flat: no }">Custom period</a>
       </div>
       <p class="muted" style="margin:0 0 8px">Statement of account · MMC · {{ store.fyLabel() }}</p>
       <app-statement-view [st]="st()" (rowClick)="open($event)" />
     </div>
+
+    @if (monthsForm()) {
+      <app-sheet (closed)="monthsForm.set(false)">
+        <h2 style="font-size:17px;margin-bottom:6px">Pending months</h2>
+        <p class="muted" style="margin-top:0">Creates one record per month, so each pending month shows separately.</p>
+        <label class="f">From month<input type="month" [ngModel]="mFrom()" (ngModelChange)="mFrom.set($event)"></label>
+        <label class="f">To month<input type="month" [ngModel]="mTo()" (ngModelChange)="mTo.set($event)"></label>
+        <label class="f">Amount per month (₹)<input type="number" inputmode="decimal" step="0.01" [ngModel]="mAmt()" (ngModelChange)="mAmt.set($event)"></label>
+        <p class="muted">{{ monthList().length }} record(s) of ₹{{ fmt(mAmtPaise()) }} = ₹{{ fmt(monthList().length * mAmtPaise()) }}</p>
+        @if (err()) { <div class="banner err">{{ err() }}</div> }
+        <button class="btn block" (click)="saveMonths()">Create records</button>
+      </app-sheet>
+    }
 
     @if (form()) {
       <app-sheet (closed)="form.set(false)">
@@ -56,6 +84,28 @@ export class FlatDetail {
   fmt = money; abs = Math.abs;
   flat = computed(() => this.store.master()!.flats.find(f => f.flatNo === this.no && !f.deleted));
   st = computed(() => buildStatement(this.store.lines(), 'MAINT_RECV', this.store.range().from, this.store.range().to, this.no));
+
+  pend = computed(() => pendingBreakdown(this.store.lines(), this.no, this.store.range().to));
+  dd = dispDate; monthsForm = signal(false); mFrom = signal(''); mTo = signal(''); mAmt = signal<number | null>(null);
+  mAmtPaise = computed(() => rupeesToPaise(this.mAmt() ?? 0));
+  monthList = computed(() => {
+    const out: string[] = []; let [y, m] = this.mFrom().split('-').map(Number); const [ty, tm] = this.mTo().split('-').map(Number);
+    if (!y || !ty) return out;
+    while ((y < ty || (y === ty && m <= tm)) && out.length < 60) { out.push(`${y}-${String(m).padStart(2, '0')}`); if (++m > 12) { m = 1; y++; } }
+    return out;
+  });
+  openMonths() {
+    const f = this.flat();
+    this.mFrom.set(''); this.mTo.set(''); this.mAmt.set(paiseToRupees(f?.monthlyMaintenance ?? 375000)); this.err.set(''); this.monthsForm.set(true);
+  }
+  saveMonths() {
+    if (!this.monthList().length || this.mAmtPaise() <= 0) { this.err.set('Choose the months and enter the amount'); return; }
+    for (const mo of this.monthList()) {
+      this.store.saveFlatDue({ id: uuid(), flatNo: this.no, date: mo + '-01', reference: '', narration: 'Maintenance ' + mo,
+        amount: this.mAmtPaise(), rev: 0, updatedAt: '', updatedBy: '' });
+    }
+    this.monthsForm.set(false);
+  }
 
   form = signal(false); editId = signal(''); kind = signal<'due' | 'adv'>('due'); err = signal('');
   date = signal(''); amount = signal<number | null>(null); reference = signal(''); narration = signal('');
