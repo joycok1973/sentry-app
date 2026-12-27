@@ -33,14 +33,7 @@ import { fyLabelOf, paiseToRupees, rupeesToPaise, todayIso, uuid } from '../core
           </select>
         </label>
       }
-      @if (type()==='expense') {
-        <div class="seg">
-          <button [class.on]="mode()==='bank'" (click)="mode.set('bank')">Paid from bank</button>
-          <button [class.on]="mode()==='cash'" (click)="mode.set('cash')">Paid from petty cash</button>
-        </div>
-      } @else {
-        <p class="muted" style="margin-top:0">Income is received in the bank account. It is not added to petty cash.</p>
-      }
+      <p class="muted" style="margin-top:0">@if (type()==='expense') { Expenses entered here are paid from petty cash. Payments made from the bank come in through the bank statement. } @else { Income is received in the bank account. It is not added to petty cash. }</p>
       @if (error()) { <div class="banner err">{{ error() }}</div> }
       <div class="row-btns">
         <button class="btn" style="flex:1" [disabled]="!store.canEdit()" (click)="save()">Save</button>
@@ -76,7 +69,7 @@ export class Entry {
     if (fyLabelOf(this.date(), this.store.cfg().fyStartMonth) !== this.store.fyLabel()) { this.error.set(`Date is outside financial year ${this.store.fyLabel()}`); return; }
     const rec: ManualTxn = {
       id: this.id() || uuid(), date: this.date(), narration: this.narration().trim(), amount: amt, type: this.type(),
-      mode: this.type() === 'income' ? 'bank' : this.mode(), ledgerId: this.ledger(), flatNo: this.isFlat() ? this.flat() : undefined, rev: 0, updatedAt: '', updatedBy: '',
+      mode: this.type() === 'income' ? 'bank' : 'cash', ledgerId: this.ledger(), flatNo: this.isFlat() ? this.flat() : undefined, rev: 0, updatedAt: '', updatedBy: '',
     };
     const old = this.store.fy()!.manualTxns.find(x => x.id === rec.id);
     if (old) rec.rev = old.rev;
