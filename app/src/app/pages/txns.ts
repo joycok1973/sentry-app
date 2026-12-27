@@ -25,8 +25,11 @@ interface Row {
         @for (f of filters; track f.k) { <button [class.on]="filter()===f.k" (click)="filter.set(f.k)">{{ f.l }}@if (f.k==='untagged' && untaggedCount()) { ({{ untaggedCount() }}) }</button> }
       </div>
       <div class="row-btns searchbox">
-        <input class="in" style="flex:1" placeholder="Search reference, narration, flat, amount" [ngModel]="q()" (ngModelChange)="q.set($event)">
-        <select class="in" style="width:120px" [ngModel]="month()" (ngModelChange)="month.set($event)">
+        <input class="in" style="flex:1;min-width:0" placeholder="Search reference, narration, flat, amount" [ngModel]="q()" (ngModelChange)="q.set($event)">
+        <select class="in" style="width:90px" [ngModel]="source()" (ngModelChange)="source.set($event)" aria-label="Entry type">
+          @for (s of sources; track s.k) { <option [value]="s.k">{{ s.l }}</option> }
+        </select>
+        <select class="in" style="width:112px" [ngModel]="month()" (ngModelChange)="month.set($event)">
           <option value="">All months</option>
           @for (m of store.months(); track m) { <option [value]="m">{{ mn(m) }}</option> }
         </select>
@@ -154,7 +157,9 @@ interface Row {
 export class Txns {
   store = inject(Store);
   private router = inject(Router);
-  filters = [{ k: 'all', l: 'All' }, { k: 'untagged', l: 'To tag' }, { k: 'tagged', l: 'Tagged' }, { k: 'bank', l: 'Bank' }, { k: 'manual', l: 'Manual' }];
+  filters = [{ k: 'all', l: 'All' }, { k: 'untagged', l: 'To tag' }, { k: 'tagged', l: 'Tagged' }];
+  sources = [{ k: 'all', l: 'All' }, { k: 'bank', l: 'Bank' }, { k: 'manual', l: 'Manual' }];
+  source = signal('all');
   filter = signal('all'); q = signal(''); month = signal('');
   splitMode = signal(false); splits = signal<{ flatNo: string; amount: number | null }[]>([]);
   sel = signal<BankTxn | null>(null); narr = signal(''); ledger = signal(''); flat = signal(''); applyAll = signal(true);
@@ -183,9 +188,8 @@ export class Txns {
     const q = this.q().trim().toLowerCase(), f = this.filter(), mo = this.month();
     return this.all().filter(r => {
       if (f === 'untagged' && r.tagged) return false;
-      if (f === 'tagged' && !(r.tagged && r.kind === 'bank')) return false;
-      if (f === 'manual' && r.kind !== 'manual') return false;
-      if (f === 'bank' && r.kind !== 'bank') return false;
+      if (f === 'tagged' && !r.tagged) return false;
+      if (this.source() !== 'all' && r.kind !== this.source()) return false;
       if (mo && !r.date.startsWith(mo)) return false;
       if (q && !(r.text.toLowerCase().includes(q) || (r.ref ?? '').toLowerCase().includes(q) || (r.flatNo ?? '').toLowerCase() === q || this.store.ledgerName(r.ledgerId).toLowerCase().includes(q)
         || (Math.abs(r.amount) / 100).toString().includes(q))) return false;
@@ -261,7 +265,7 @@ export class Txns {
       return [r.date, t?.chqNo ?? '', t?.reference ?? '', t ? t.narration : r.text, account, r.flatNo ?? '',
         r.amount < 0 ? f(-r.amount) : '', r.amount > 0 ? f(r.amount) : '', r.tagged ? 'Tagged' : 'Untagged', r.kind === 'manual' ? 'Manual' : 'Bank'];
     });
-    downloadCsv(`entries-${this.store.fyLabel()}${this.filter() !== 'all' ? '-' + this.filter() : ''}.csv`, [
+    downloadCsv(`entries-${this.store.fyLabel()}${this.filter() !== 'all' ? '-' + this.filter() : ''}${this.source() !== 'all' ? '-' + this.source() : ''}.csv`, [
       ['Date', 'Chq no', 'Reference', 'Narration', 'Account head', 'Flat', 'Debit', 'Credit', 'Status', 'Source'], ...data,
       ['', '', '', 'Total', '', '', f(this.totalOut()), f(this.totalIn()), '', '']]);
   }
