@@ -174,7 +174,8 @@ export class Txns {
       kind: 'manual', id: t.id, date: t.date, text: t.narration, amount: t.type === 'income' ? t.amount : -t.amount,
       ledgerId: t.ledgerId, flatNo: t.flatNo, tagged: true,
     }));
-    return [...b, ...m].sort((a, c) => c.date.localeCompare(a.date) || a.id.localeCompare(c.id));
+    // oldest first; entries of the same day keep the bank statement's own order
+    return [...b, ...m].map((r, i) => ({ r, i })).sort((a, c) => a.r.date.localeCompare(c.r.date) || a.i - c.i).map(x => x.r);
   });
   untaggedCount = computed(() => this.all().filter(r => !r.tagged).length);
   rows = computed(() => {

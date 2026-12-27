@@ -44,7 +44,7 @@ export class Store {
     return m && f ? buildLines(m, f, this.range().from) : [];
   });
   readonly invoices = computed(() => (this.master()?.invoices ?? []).filter(i => !i.deleted)
-    .sort((a, b) => b.date.localeCompare(a.date)));
+    .sort((a, b) => a.date.localeCompare(b.date)));
   readonly ledgerMap = computed(() => new Map((this.master()?.ledgers ?? []).map(l => [l.id, l])));
   readonly flatsList = computed(() => (this.master()?.flats ?? []).filter(f => !f.deleted && f.active)
     .sort((a, b) => a.flatNo.localeCompare(b.flatNo, undefined, { numeric: true })));

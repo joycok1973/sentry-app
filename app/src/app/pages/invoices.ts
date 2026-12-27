@@ -164,7 +164,7 @@ export class Invoices {
 
   /** Bank payments (debits) of the same amount, newest first. */
   candidates(i: Invoice) {
-    return this.store.fy()!.bankTxns.filter(t => !t.deleted && t.debit === i.amount).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 15);
+    return this.store.fy()!.bankTxns.filter(t => !t.deleted && t.debit === i.amount).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 15).reverse();
   }
 
   view(i: Invoice) { this.cur.set(i); this.mode.set('view'); }
