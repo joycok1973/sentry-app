@@ -1,0 +1,5 @@
+# bank statements contain account details - never publish
+docs/
+.claude/
+node_modules/
+app/dist/

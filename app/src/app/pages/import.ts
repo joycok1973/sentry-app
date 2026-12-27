@@ -1,0 +1,111 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { AppBar } from '../ui';
+import { ImportSummary, Store } from '../core/store.service';
+import { PdfService } from '../core/pdf.service';
+import { ParsedStatement } from '../core/statement-parser';
+import { dispDate, money } from '../core/utils';
+
+@Component({
+  selector: 'app-import',
+  imports: [AppBar, RouterLink],
+  template: `
+    <app-bar title="Upload statement" />
+    <div class="page">
+      @if (!store.canEdit()) { <div class="banner">Your account has read-only access.</div> }
+      @else {
+        @if (!parsed() && !done()) {
+          <div class="card" style="text-align:center;padding:28px 16px">
+            <div style="font-size:44px">📄</div>
+            <p>Choose the bank statement PDF.<br><span class="muted">You can upload the same or an overlapping statement again — duplicates are skipped.</span></p>
+            <label class="btn block">
+              @if (busy()) { <span class="spin"></span> Reading… } @else { Select PDF }
+              <input type="file" accept="application/pdf,.pdf" hidden (change)="pick($event)" [disabled]="busy()">
+            </label>
+          </div>
+        }
+        @if (error()) { <div class="banner err">{{ error() }}</div> }
+
+        @if (parsed(); as p) {
+          <div class="card">
+            <h3>{{ fileName() }}</h3>
+            <div class="grid2">
+              <div><div class="muted">Period</div><b>{{ p.periodFrom ? dd(p.periodFrom) + ' – ' + dd(p.periodTo!) : '—' }}</b></div>
+              <div><div class="muted">Rows read</div><b>{{ p.txns.length }}</b></div>
+              <div><div class="muted">Total debit</div><b class="out">{{ fmt(sumDr()) }}</b></div>
+              <div><div class="muted">Total credit</div><b class="in">{{ fmt(sumCr()) }}</b></div>
+            </div>
+          </div>
+          @if (p.warnings.length) { @for (w of p.warnings; track w) { <div class="banner err">{{ w }}</div> } }
+          @else if (p.txns.length) { <div class="banner ok">Totals match the statement footer ✓</div> }
+          @if (rowWarnings().length) {
+            <div class="banner">{{ rowWarnings().length }} row(s) need a look:
+              @for (w of rowWarnings().slice(0,4); track w) { <div>• {{ w }}</div> }</div>
+          }
+          <div class="list">
+            @for (t of p.txns.slice(0, 6); track $index) {
+              <div class="item" style="cursor:default"><div class="main"><div class="t">{{ t.narration }}</div><div class="s">{{ dd(t.date) }} · {{ t.cod }}</div></div>
+                <div class="amt" [class.in]="t.credit>0" [class.out]="t.debit>0">{{ t.credit ? '+' + fmt(t.credit) : '−' + fmt(t.debit) }}</div></div>
+            }
+            @if (p.txns.length > 6) { <div class="item muted" style="cursor:default">… and {{ p.txns.length - 6 }} more</div> }
+          </div>
+          <div class="row-btns">
+            <button class="btn" style="flex:1" [disabled]="!p.txns.length" (click)="confirm()">Import {{ p.txns.length }} rows</button>
+            <button class="btn ghost" (click)="reset()">Cancel</button>
+          </div>
+        }
+
+        @if (done(); as s) {
+          <div class="card">
+            <h3>Import complete</h3>
+            <div class="grid2">
+              <div class="stat"><div class="k">New</div><div class="v in">{{ s.added }}</div></div>
+              <div class="stat"><div class="k">Already present</div><div class="v">{{ s.duplicates }}</div></div>
+            </div>
+            @if (s.otherYear) { <div class="banner" style="margin-top:10px">{{ s.otherYear }} row(s) fall in another financial year and were skipped. Switch the year in More to import them.</div> }
+            @if (s.fileSeen) { <div class="banner" style="margin-top:10px">This exact file had been uploaded before.</div> }
+          </div>
+          @if (offerOpening()) {
+            <div class="banner">No bank opening balance is set. The statement opened at <b>₹{{ fmt(s.opening!) }}</b>.
+              <div style="margin-top:8px"><button class="btn small" (click)="setOpening(s.opening!)">Use as bank opening balance</button></div></div>
+          }
+          <div class="row-btns">
+            <a class="btn" style="flex:1" routerLink="/txns" [queryParams]="{ f: 'untagged' }">Review & tag</a>
+            <button class="btn ghost" (click)="reset()">Upload another</button>
+          </div>
+        }
+      }
+    </div>
+  `,
+})
+export class ImportPage {
+  store = inject(Store);
+  private pdf = inject(PdfService);
+  fmt = money; dd = dispDate;
+  busy = signal(false); error = signal(''); fileName = signal('');
+  parsed = signal<ParsedStatement | null>(null); done = signal<ImportSummary | null>(null);
+  private hash = '';
+  sumDr = computed(() => this.parsed()?.txns.reduce((s, t) => s + t.debit, 0) ?? 0);
+  sumCr = computed(() => this.parsed()?.txns.reduce((s, t) => s + t.credit, 0) ?? 0);
+  rowWarnings = computed(() => (this.parsed()?.txns ?? []).filter(t => t.warning).map(t => `${dispDate(t.date)} ${t.narration.slice(0, 30)}: ${t.warning}`));
+  offerOpening = computed(() => !this.store.fy()!.openingBalances.some(o => !o.deleted && o.ledgerId === 'BANK') && this.done()?.opening !== undefined);
+
+  async pick(ev: Event) {
+    const file = (ev.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    this.busy.set(true); this.error.set('');
+    try {
+      const r = await this.pdf.parse(file);
+      this.fileName.set(file.name); this.hash = r.fileHash; this.parsed.set(r.statement);
+      if (!r.statement.txns.length) this.error.set('No transactions found. Only text-based bank statement PDFs are supported.');
+    } catch (e) {
+      this.error.set('Could not read this PDF: ' + (e instanceof Error ? e.message : e));
+    } finally { this.busy.set(false); (ev.target as HTMLInputElement).value = ''; }
+  }
+  confirm() {
+    const s = this.store.importStatement(this.parsed()!, this.fileName(), this.hash);
+    this.parsed.set(null); this.done.set(s);
+  }
+  setOpening(p: number) { this.store.setOpening('BANK', undefined, p > 0 ? p : 0, p < 0 ? -p : 0); this.done.update(d => ({ ...d!, opening: undefined })); }
+  reset() { this.parsed.set(null); this.done.set(null); this.error.set(''); }
+}

@@ -1,0 +1,176 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { AppBar, Sheet } from '../ui';
+import { Store } from '../core/store.service';
+import { payerKeys, payerLabel } from '../core/tagging';
+import { dispDate, money, monthName } from '../core/utils';
+import { BankTxn } from '../core/models';
+
+interface Row {
+  kind: 'bank' | 'manual'; id: string; date: string; text: string; amount: number;
+  ledgerId?: string; flatNo?: string; tagged: boolean; sugg?: BankTxn; chq?: string;
+}
+
+@Component({
+  selector: 'app-txns',
+  imports: [AppBar, Sheet, FormsModule, RouterLink],
+  template: `
+    <app-bar title="Entries">
+      @if (store.canEdit()) { <a class="icon-btn" routerLink="/entry" aria-label="Add">＋</a> }
+    </app-bar>
+    <div class="page">
+      <div class="seg">
+        @for (f of filters; track f.k) { <button [class.on]="filter()===f.k" (click)="filter.set(f.k)">{{ f.l }}@if (f.k==='untagged' && untaggedCount()) { ({{ untaggedCount() }}) }</button> }
+      </div>
+      <div class="row-btns searchbox">
+        <input class="in" style="flex:1" placeholder="Search narration, flat, amount" [ngModel]="q()" (ngModelChange)="q.set($event)">
+        <select class="in" style="width:120px" [ngModel]="month()" (ngModelChange)="month.set($event)">
+          <option value="">All months</option>
+          @for (m of store.months(); track m) { <option [value]="m">{{ mn(m) }}</option> }
+        </select>
+      </div>
+      @if (filter()==='untagged' && store.canEdit() && confident().length) {
+        <button class="btn block" style="margin-bottom:12px" (click)="acceptAll()">Accept {{ confident().length }} high-confidence suggestions</button>
+      }
+      @if (!rows().length) { <div class="empty">Nothing here yet.<br>Upload a bank statement or add an entry.</div> }
+      <div class="list">
+        @for (r of rows(); track r.id) {
+          <div class="item" (click)="open(r)">
+            <span class="dot" [class.ok]="r.tagged"></span>
+            <div class="main">
+              <div class="t">{{ r.text }}</div>
+              <div class="s">{{ dd(r.date) }}@if (r.chq) { · Chq {{ r.chq }} }
+                @if (r.tagged) { · {{ store.ledgerName(r.ledgerId) }}@if (r.flatNo) { · Flat {{ r.flatNo }} } }
+                @else if (r.sugg?.suggestedLedgerId) { · <i>Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}@if (r.sugg!.suggestedFlatNo) { · {{ r.sugg!.suggestedFlatNo }} }</i> }
+              </div>
+            </div>
+            <div class="amt" [class.in]="r.amount>0" [class.out]="r.amount<0">{{ r.amount>0?'+':'−' }}{{ fmt(abs(r.amount)) }}</div>
+          </div>
+        }
+      </div>
+      <p class="muted" style="text-align:center">{{ rows().length }} entries · in {{ fmt(totalIn()) }} · out {{ fmt(totalOut()) }}</p>
+    </div>
+
+    @if (sel(); as t) {
+      <app-sheet (closed)="sel.set(null)">
+        <h2 style="font-size:17px">{{ t.narration }}</h2>
+        <p class="muted" style="margin:2px 0 12px">{{ dd(t.date) }}@if (t.chqNo) { · Chq {{ t.chqNo }} } · {{ t.cod }} ·
+          <b [class.in]="t.credit>0" [class.out]="t.debit>0">{{ t.credit ? '+' + fmt(t.credit) : '−' + fmt(t.debit) }}</b></p>
+        @if (t.status==='untagged' && t.suggestedLedgerId && store.canEdit() && !(store.ledgerMap().get(t.suggestedLedgerId)?.isFlatLedger && !t.suggestedFlatNo)) {
+          <div class="banner ok">
+            Suggested: <b>{{ store.ledgerName(t.suggestedLedgerId) }}</b>@if (t.suggestedFlatNo) { · Flat <b>{{ t.suggestedFlatNo }}</b> }
+            <br><small>{{ t.reason }} · {{ ((t.confidence||0)*100).toFixed(0) }}%</small>
+            <div style="margin-top:8px"><button class="btn small" (click)="useSuggestion(t)">Use suggestion</button></div>
+          </div>
+        }
+        @if (store.canEdit()) {
+          <label class="f">Account head
+            <select [ngModel]="ledger()" (ngModelChange)="ledger.set($event)">
+              <option value="">Select…</option>
+              @for (g of groups(t); track g.label) {
+                <optgroup [label]="g.label">@for (l of g.items; track l.id) { <option [value]="l.id">{{ l.name }}</option> }</optgroup>
+              }
+            </select>
+          </label>
+          @if (isFlatLedger()) {
+            <label class="f">Flat no.
+              <select [ngModel]="flat()" (ngModelChange)="flat.set($event)">
+                <option value="">Select flat…</option>
+                @for (f of store.flatsList(); track f.id) { <option [value]="f.flatNo">{{ f.flatNo }} — {{ f.ownerName }}</option> }
+              </select>
+            </label>
+          }
+          @if (similar(t).length) {
+            <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+              <input type="checkbox" [ngModel]="applyAll()" (ngModelChange)="applyAll.set($event)"> Apply to {{ similar(t).length }} similar untagged entries
+            </label>
+          }
+          <div class="row-btns">
+            <button class="btn" style="flex:1" [disabled]="!ledger() || (isFlatLedger() && !flat())" (click)="save(t)">Save</button>
+            @if (t.status==='tagged') { <button class="btn ghost" (click)="clear(t)">Clear tag</button> }
+          </div>
+        } @else {
+          <p>{{ t.status==='tagged' ? store.ledgerName(t.ledgerId) : 'Not tagged' }}</p>
+        }
+        @if (t.linkedTxnId) { <p class="muted" style="margin-top:10px">Bank charge linked to the adjacent NEFT transfer.</p> }
+      </app-sheet>
+    }
+  `,
+})
+export class Txns {
+  store = inject(Store);
+  private router = inject(Router);
+  filters = [{ k: 'all', l: 'All' }, { k: 'untagged', l: 'To tag' }, { k: 'tagged', l: 'Tagged' }, { k: 'manual', l: 'Manual' }];
+  filter = signal('all'); q = signal(''); month = signal('');
+  sel = signal<BankTxn | null>(null); ledger = signal(''); flat = signal(''); applyAll = signal(true);
+  fmt = money; dd = dispDate; mn = monthName; abs = Math.abs;
+
+  constructor() {
+    const f = inject(ActivatedRoute).snapshot.queryParamMap.get('f');
+    if (f) this.filter.set(f);
+  }
+
+  private all = computed<Row[]>(() => {
+    const fy = this.store.fy()!;
+    const b = fy.bankTxns.filter(t => !t.deleted).map<Row>(t => ({
+      kind: 'bank', id: t.id, date: t.date, text: payerLabel(t), amount: t.credit - t.debit, ledgerId: t.ledgerId, flatNo: t.flatNo,
+      tagged: t.status === 'tagged', sugg: t, chq: t.chqNo,
+    }));
+    const m = fy.manualTxns.filter(t => !t.deleted).map<Row>(t => ({
+      kind: 'manual', id: t.id, date: t.date, text: t.narration, amount: t.type === 'income' ? t.amount : -t.amount,
+      ledgerId: t.ledgerId, flatNo: t.flatNo, tagged: true,
+    }));
+    return [...b, ...m].sort((a, c) => c.date.localeCompare(a.date) || a.id.localeCompare(c.id));
+  });
+  untaggedCount = computed(() => this.all().filter(r => !r.tagged).length);
+  rows = computed(() => {
+    const q = this.q().trim().toLowerCase(), f = this.filter(), mo = this.month();
+    return this.all().filter(r => {
+      if (f === 'untagged' && r.tagged) return false;
+      if (f === 'tagged' && !(r.tagged && r.kind === 'bank')) return false;
+      if (f === 'manual' && r.kind !== 'manual') return false;
+      if (mo && !r.date.startsWith(mo)) return false;
+      if (q && !(r.text.toLowerCase().includes(q) || (r.flatNo ?? '').toLowerCase() === q || this.store.ledgerName(r.ledgerId).toLowerCase().includes(q)
+        || (Math.abs(r.amount) / 100).toString().includes(q))) return false;
+      return true;
+    });
+  });
+  totalIn = computed(() => this.rows().filter(r => r.amount > 0).reduce((s, r) => s + r.amount, 0));
+  totalOut = computed(() => this.rows().filter(r => r.amount < 0).reduce((s, r) => s - r.amount, 0));
+  confident = computed(() => this.rows().filter(r => !r.tagged && r.sugg && (r.sugg.confidence ?? 0) >= 0.9 && r.sugg.suggestedLedgerId
+    && (!this.store.ledgerMap().get(r.sugg.suggestedLedgerId)?.isFlatLedger || r.sugg.suggestedFlatNo)));
+
+  isFlatLedger = computed(() => !!this.store.ledgerMap().get(this.ledger())?.isFlatLedger);
+
+  groups(t: BankTxn) {
+    const order = t.credit ? ['income', 'asset', 'liability', 'fund', 'expense'] : ['expense', 'asset', 'liability', 'fund', 'income'];
+    const names: Record<string, string> = { income: 'Income', expense: 'Expense', asset: 'Assets (cash, FD, flats…)', liability: 'Liabilities', fund: 'Funds' };
+    const ls = this.store.master()!.ledgers.filter(l => !l.deleted && l.active && l.id !== 'SUSPENSE' && !l.isBank);
+    return order.map(o => ({ label: names[o], items: ls.filter(l => l.type === o) })).filter(g => g.items.length);
+  }
+  similar(t: BankTxn) {
+    const k = payerKeys(t)[0];
+    return k ? this.store.fy()!.bankTxns.filter(x => !x.deleted && x.status === 'untagged' && x.id !== t.id && payerKeys(x)[0] === k) : [];
+  }
+
+  open(r: Row) {
+    if (r.kind === 'manual') { this.router.navigate(['/entry'], { queryParams: { id: r.id } }); return; }
+    const t = this.store.fy()!.bankTxns.find(x => x.id === r.id)!;
+    this.sel.set(t);
+    this.ledger.set(t.status === 'tagged' ? t.ledgerId ?? '' : t.suggestedLedgerId ?? '');
+    this.flat.set(t.status === 'tagged' ? t.flatNo ?? '' : t.suggestedFlatNo ?? '');
+    this.applyAll.set(true);
+  }
+  useSuggestion(t: BankTxn) { this.store.tag([t.id], t.suggestedLedgerId!, t.suggestedFlatNo); this.sel.set(null); }
+  save(t: BankTxn) {
+    const ids = [t.id, ...(this.applyAll() ? this.similar(t).map(x => x.id) : [])];
+    this.store.tag(ids, this.ledger(), this.isFlatLedger() ? this.flat() : undefined);
+    this.sel.set(null);
+  }
+  clear(t: BankTxn) { this.store.untag(t.id); this.sel.set(null); }
+  acceptAll() {
+    const ids = this.confident().map(r => r.id);
+    for (const id of ids) { const t = this.store.fy()!.bankTxns.find(x => x.id === id)!; this.store.tag([id], t.suggestedLedgerId!, t.suggestedFlatNo, 'manual'); }
+  }
+}

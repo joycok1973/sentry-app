@@ -1,0 +1,32 @@
+import { inject } from '@angular/core';
+import { CanActivateFn, Router, Routes } from '@angular/router';
+import { Store } from './core/store.service';
+
+const authed: CanActivateFn = () => {
+  const s = inject(Store), r = inject(Router);
+  if (s.ready()) return true;
+  return r.parseUrl(s.needsInit() && s.user() ? '/setup' : '/login');
+};
+
+export const routes: Routes = [
+  { path: 'login', loadComponent: () => import('./pages/login').then(m => m.Login) },
+  { path: 'setup', loadComponent: () => import('./pages/setup').then(m => m.Setup) },
+  {
+    path: '', canActivate: [authed], loadComponent: () => import('./pages/shell').then(m => m.Shell),
+    children: [
+      { path: '', pathMatch: 'full', redirectTo: 'home' },
+      { path: 'home', loadComponent: () => import('./pages/home').then(m => m.Home) },
+      { path: 'txns', loadComponent: () => import('./pages/txns').then(m => m.Txns) },
+      { path: 'import', loadComponent: () => import('./pages/import').then(m => m.ImportPage) },
+      { path: 'reports', loadComponent: () => import('./pages/reports').then(m => m.Reports) },
+      { path: 'more', loadComponent: () => import('./pages/more').then(m => m.More) },
+      { path: 'entry', loadComponent: () => import('./pages/entry').then(m => m.Entry) },
+      { path: 'flats', loadComponent: () => import('./pages/flats').then(m => m.Flats) },
+      { path: 'flats/:no', loadComponent: () => import('./pages/flat-detail').then(m => m.FlatDetail) },
+      { path: 'ledgers', loadComponent: () => import('./pages/ledgers').then(m => m.Ledgers) },
+      { path: 'opening', loadComponent: () => import('./pages/opening').then(m => m.Opening) },
+      { path: 'fds', loadComponent: () => import('./pages/fds').then(m => m.Fds) },
+    ],
+  },
+  { path: '**', redirectTo: '' },
+];
