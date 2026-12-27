@@ -23,7 +23,7 @@ import { money, paiseToRupees, rupeesToPaise, todayIso } from '../core/utils';
         @for (r of rows(); track r.flat.id) {
           <div class="item" (click)="store.canEdit() && edit(r.flat)">
             <div class="main"><div class="t">Flat {{ r.flat.flatNo }} @if (r.flat.ownerName) { <span class="muted">· {{ r.flat.ownerName }}</span> }</div>
-              <div class="s">@if (r.flat.tenantName) { Tenant {{ r.flat.tenantName }} · }Monthly {{ fmt(r.flat.monthlyMaintenance) }}</div></div>
+              <div class="s">@if (r.flat.ownerMobile) { {{ r.flat.ownerMobile }} · }@if (r.flat.tenantName) { Tenant {{ r.flat.tenantName }}@if (r.flat.tenantMobile) { {{ r.flat.tenantMobile }} } · }Monthly {{ fmt(r.flat.monthlyMaintenance) }}</div></div>
             @if (store.canEdit()) { <button class="icon-btn" aria-label="Edit flat" (click)="$event.stopPropagation(); edit(r.flat)">✎</button> }
           </div>
         }
@@ -33,11 +33,12 @@ import { money, paiseToRupees, rupeesToPaise, todayIso } from '../core/utils';
     @if (rows().length) {
       <div class="only-d page" style="padding-top:0;overflow-x:auto">
         <table class="tbl">
-          <thead><tr><th>Flat</th><th>Owner</th><th>Tenant</th><th class="num">Monthly</th><th></th></tr></thead>
+          <thead><tr><th>Flat</th><th>Owner</th><th>Owner mobile</th><th>Owner contact</th><th>Tenant</th><th>Tenant mobile</th><th>Tenant contact</th><th class="num">Monthly</th><th></th></tr></thead>
           <tbody>
             @for (r of rows(); track r.flat.id) {
               <tr class="click" (click)="store.canEdit() && edit(r.flat)">
-                <td><b>{{ r.flat.flatNo }}</b></td><td>{{ r.flat.ownerName }}</td><td class="dim">{{ r.flat.tenantName }}</td>
+                <td><b>{{ r.flat.flatNo }}</b></td><td>{{ r.flat.ownerName }}</td><td>{{ r.flat.ownerMobile }}</td><td>{{ r.flat.ownerContact }}</td>
+                <td>{{ r.flat.tenantName }}</td><td>{{ r.flat.tenantMobile }}</td><td>{{ r.flat.tenantContact }}</td>
                 <td class="num">{{ fmt(r.flat.monthlyMaintenance) }}</td>
                 <td>@if (store.canEdit()) { <button class="icon-btn" aria-label="Edit flat" (click)="$event.stopPropagation(); edit(r.flat)">✎</button> }</td>
               </tr>
@@ -52,7 +53,15 @@ import { money, paiseToRupees, rupeesToPaise, todayIso } from '../core/utils';
         <h2 style="font-size:17px;margin-bottom:12px">{{ f.id ? 'Edit' : 'Add' }} flat</h2>
         <label class="f">Flat no.<input [ngModel]="no()" (ngModelChange)="no.set($event)" [disabled]="!!f.id" placeholder="e.g. 5A"></label>
         <label class="f">Owner name<input [ngModel]="owner()" (ngModelChange)="owner.set($event)"></label>
+        <div class="row-btns">
+          <label class="f" style="flex:1">Owner mobile no.<input type="tel" inputmode="tel" [ngModel]="ownerMobile()" (ngModelChange)="ownerMobile.set($event)"></label>
+          <label class="f" style="flex:1">Owner contact no.<input type="tel" inputmode="tel" [ngModel]="ownerContact()" (ngModelChange)="ownerContact.set($event)"></label>
+        </div>
         <label class="f">Tenant name (optional)<input [ngModel]="tenant()" (ngModelChange)="tenant.set($event)"></label>
+        <div class="row-btns">
+          <label class="f" style="flex:1">Tenant mobile no.<input type="tel" inputmode="tel" [ngModel]="tenantMobile()" (ngModelChange)="tenantMobile.set($event)"></label>
+          <label class="f" style="flex:1">Tenant contact no.<input type="tel" inputmode="tel" [ngModel]="tenantContact()" (ngModelChange)="tenantContact.set($event)"></label>
+        </div>
         <label class="f">Monthly maintenance (₹)<input type="number" inputmode="decimal" [ngModel]="monthly()" (ngModelChange)="monthly.set($event)"></label>
         <p class="muted" style="margin-top:0">Pending MMC and advances are entered under More → Pending MMC (Opening).</p>
         @if (err()) { <div class="banner err">{{ err() }}</div> }
@@ -65,7 +74,7 @@ export class Flats {
   store = inject(Store);
   fmt = money;
   msg = signal(''); err = signal(''); form = signal<Flat | { id: '' } | null>(null);
-  no = signal(''); owner = signal(''); tenant = signal(''); monthly = signal<number>(3750);
+  no = signal(''); owner = signal(''); tenant = signal(''); ownerMobile = signal(''); ownerContact = signal(''); tenantMobile = signal(''); tenantContact = signal(''); monthly = signal<number>(3750);
 
   rows = computed(() => flatOutstanding(this.store.master()!, this.store.lines(), this.store.range().to));
   total = computed(() => this.rows().filter(r => r.outstanding > 0).reduce((s, r) => s + r.outstanding, 0));
@@ -75,6 +84,8 @@ export class Flats {
     this.err.set('');
     this.form.set(f ?? { id: '' });
     this.no.set(f?.flatNo ?? ''); this.owner.set(f?.ownerName ?? ''); this.tenant.set(f?.tenantName ?? '');
+    this.ownerMobile.set(f?.ownerMobile ?? ''); this.ownerContact.set(f?.ownerContact ?? '');
+    this.tenantMobile.set(f?.tenantMobile ?? ''); this.tenantContact.set(f?.tenantContact ?? '');
     this.monthly.set(paiseToRupees(f?.monthlyMaintenance ?? rupeesToPaise(this.store.cfg().defaultMaintenance)));
   }
   save() {
@@ -85,6 +96,8 @@ export class Flats {
     if (existing && existing.id !== cur.id) { this.err.set('This flat already exists'); return; }
     const rec: Flat = {
       id: cur.id || 'flat-' + no, flatNo: no, ownerName: this.owner().trim(), tenantName: this.tenant().trim() || undefined,
+      ownerMobile: this.ownerMobile().trim() || undefined, ownerContact: this.ownerContact().trim() || undefined,
+      tenantMobile: this.tenantMobile().trim() || undefined, tenantContact: this.tenantContact().trim() || undefined,
       monthlyMaintenance: rupeesToPaise(this.monthly() ?? 0), active: true, rev: existing?.rev ?? 0, updatedAt: '', updatedBy: '',
     };
     this.store.saveFlat(rec);

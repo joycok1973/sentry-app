@@ -8,6 +8,7 @@ export interface Ledger extends Rec {
 }
 export interface Flat extends Rec {
   flatNo: string; ownerName: string; tenantName?: string; phone?: string;
+  ownerMobile?: string; ownerContact?: string; tenantMobile?: string; tenantContact?: string;
   monthlyMaintenance: number; active: boolean;   // paise
 }
 export interface PayerMap extends Rec { payerKey: string; ledgerId: string; flatNo?: string; count: number; lastUsed: string; }
