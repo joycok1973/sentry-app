@@ -21,7 +21,6 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
     <div class="page">
       <div class="row-btns" style="margin-bottom:8px;align-items:center">
         <button class="btn small ghost" [disabled]="!nav.canBack()" (click)="nav.goBack()">‹ Back</button>
-        <button class="btn small ghost" [disabled]="!nav.canForward()" (click)="nav.goForward()">Forward ›</button>
         <span class="muted" style="font-size:12.5px">Tap any account, flat or entry to drill down</span>
       </div>
       <div class="seg">
