@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AppBar } from '../ui';
 import { Store } from '../core/store.service';
+import { APP_BUILT, APP_VERSION } from '../version';
 
 @Component({
   selector: 'app-more',
@@ -42,13 +43,14 @@ import { Store } from '../core/store.service';
         <button class="btn ghost" style="flex:1" (click)="logout(false)">Sign out</button>
         <button class="btn ghost" style="flex:1" (click)="logout(true)">Forget this device</button>
       </div>
-      <p class="muted" style="text-align:center;margin-top:16px">{{ store.cfg().repo }} · {{ store.cfg().branch }}</p>
+      <p class="muted" style="text-align:center;margin-top:16px">{{ store.cfg().repo }} · {{ store.cfg().branch }}<br>Version {{ version }}@if (built) { · {{ built }} }</p>
     </div>
   `,
 })
 export class More {
   store = inject(Store);
   private router = inject(Router);
+  version = APP_VERSION; built = APP_BUILT;
   years = signal<string[]>([]); msg = signal('');
   constructor() { this.store.listYears().then(y => this.years.set(y)); }
 

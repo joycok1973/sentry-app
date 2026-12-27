@@ -1,10 +1,17 @@
-import { Component } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { SwUpdate } from '@angular/service-worker';
 
 @Component({
   selector: 'app-shell',
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
   template: `
+    @if (updateReady()) {
+      <div class="banner ok" style="position:sticky;top:0;z-index:20;margin:0;border-radius:0;display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span>A new version of the app is ready.</span>
+        <button class="btn small" (click)="reload()">Update</button>
+      </div>
+    }
     <router-outlet />
     <nav class="tabs">
       <a routerLink="/home" routerLinkActive="active"><span class="ic">⌂</span>Home</a>
@@ -15,4 +22,14 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
     </nav>
   `,
 })
-export class Shell {}
+export class Shell {
+  updateReady = signal(false);
+  constructor() {
+    const sw = inject(SwUpdate);
+    if (sw.isEnabled) {
+      sw.versionUpdates.subscribe(e => { if (e.type === 'VERSION_READY') this.updateReady.set(true); });
+      sw.checkForUpdate().catch(() => undefined);
+    }
+  }
+  reload() { location.reload(); }
+}

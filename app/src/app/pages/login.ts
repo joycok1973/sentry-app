@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ConfigService } from '../core/config.service';
 import { Store } from '../core/store.service';
+import { APP_VERSION } from '../version';
 import { fyLabelOf, todayIso } from '../core/utils';
 
 @Component({
@@ -33,6 +34,7 @@ import { fyLabelOf, todayIso } from '../core/utils';
       @if (error()) { <div class="banner err">{{ error() }}</div> }
       <button class="btn block" [disabled]="busy()" (click)="go()">@if (busy()) { <span class="spin"></span> } Sign in</button>
       @if (saved()) { <p style="text-align:center"><a class="muted" (click)="other()">Use a different account</a></p> }
+      <p class="muted" style="text-align:center;font-size:12px;margin-top:24px">Version {{ version }}</p>
     </div>
   `,
 })
@@ -41,6 +43,7 @@ export class Login {
   private store = inject(Store);
   private router = inject(Router);
   saved = signal(''); user = signal(''); token = signal(''); pin = signal(''); error = signal(''); busy = signal(false);
+  version = APP_VERSION;
   years: string[] = []; fy = signal('');
 
   constructor() {
