@@ -3,7 +3,7 @@ import * as pdfjs from '../node_modules/pdfjs-dist/legacy/build/pdf.mjs';
 import { parseStatement } from '../src/app/core/statement-parser';
 import { newMaster, newFy } from '../src/app/core/seed';
 import { suggest, payerKeys } from '../src/app/core/tagging';
-import { buildStatement, pendingBreakdown } from '../src/app/core/statement';
+import { buildStatement, markPending, pendingBreakdown } from '../src/app/core/statement';
 import { buildLines, trialBalance, balanceSheet, incomeExpenditure, flatOutstanding } from '../src/app/core/ledger-engine';
 import { txnFingerprint } from '../src/app/core/utils';
 import { BankTxn } from '../src/app/core/models';
@@ -83,4 +83,15 @@ assert(stMonth.opening + stMonth.totalDr - stMonth.totalCr === stMonth.closing, 
   const pb = pendingBreakdown(pl, '9Z', '2027-03-31');
   assert(pb.items.length === 3 && pb.items[0].pending === 175000 && pb.items[1].pending === 375000, 'part payment clears oldest month first: Apr 1750 + May 3750 + Jun 3750 pending');
   assert(pb.items.reduce((a, i) => a + i.pending, 0) === 925000, 'pending records add up to the flat outstanding');
+}
+
+{
+  const f: any = { schema: 1, fy: '2026-27', openingBalances: [], imports: [], bankTxns: [], manualTxns: [], demands: [], flatDues: [] };
+  f.flatDues.push({ id: 'x1', flatNo: '8Q', date: '2026-01-01', reference: 'JAN', narration: 'Jan', amount: 375000, rev: 1, updatedAt: '', updatedBy: '' });
+  for (const mo of ['2026-04', '2026-05']) f.demands.push({ id: 'd-8Q-' + mo, flatNo: '8Q', month: mo, amount: 375000, rev: 1, updatedAt: '', updatedBy: '' });
+  f.manualTxns.push({ id: 'm2', date: '2026-04-06', narration: 'pay', amount: 500000, type: 'income', ledgerId: 'MAINT_RECV', flatNo: '8Q', mode: 'bank', rev: 1, updatedAt: '', updatedBy: '' });
+  const l8 = buildLines(master, f, '2026-04-01');
+  const one = markPending(buildStatement(l8, 'MAINT_RECV', '0000-01-01', '2027-03-31', '8Q'), l8, '8Q', '2027-03-31');
+  const bills = one.rows.filter(r => r.dr > 0);
+  assert(one.opening === 0 && bills.length === 3 && bills[0].pending === 0 && bills[1].pending === 250000 && bills[2].pending === 375000, 'single flat statement flags Jan paid, Apr part paid, May pending');
 }

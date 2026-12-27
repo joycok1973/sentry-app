@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
-import { buildStatement, pendingBreakdown, StmtRow } from '../core/statement';
+import { buildStatement, markPending, pendingBreakdown, StmtRow } from '../core/statement';
 import { FlatDue } from '../core/models';
 import { dispDate, downloadCsv, money, paiseToRupees, rupeesToPaise, uuid } from '../core/utils';
 import { StatementView } from './statement-view';
@@ -20,21 +20,7 @@ import { StatementView } from './statement-view';
       @if (flat(); as f) {
         <div class="hero"><div class="k">{{ f.ownerName || 'Flat ' + f.flatNo }}@if (f.tenantName) { · tenant {{ f.tenantName }} }</div>
           <div class="v">₹{{ fmt(abs(st().closing)) }}</div>
-          <div class="k">{{ st().closing > 0 ? 'outstanding' : st().closing < 0 ? 'advance' : 'nothing due' }}</div></div>
-      }
-      @if (pend().items.length) {
-        <div class="card">
-          <h3>Pending — {{ pend().items.length }} {{ pend().items.length === 1 ? 'record' : 'records' }}</h3>
-          @for (p of pend().items; track $index) {
-            <div class="item" style="cursor:default;padding:8px 0">
-              <div class="main"><div class="t">{{ p.narration }}</div>
-                <div class="s">{{ dd(p.date) }}@if (p.reference) { · {{ p.reference }} }@if (p.paid) { · billed {{ fmt(p.billed) }}, paid {{ fmt(p.paid) }} }</div></div>
-              <div class="amt out">{{ fmt(p.pending) }}</div>
-            </div>
-          }
-        </div>
-      } @else if (pend().advance > 0) {
-        <div class="banner ok">Advance of ₹{{ fmt(pend().advance) }} available</div>
+          <div class="k">{{ st().closing > 0 ? 'outstanding · ' + pend().items.length + ' pending ' + (pend().items.length === 1 ? 'record' : 'records') : st().closing < 0 ? 'advance' : 'nothing due' }}</div></div>
       }
       <div class="row-btns" style="margin-bottom:12px">
         @if (store.canEdit()) { <button class="btn small" style="flex:1" (click)="add()">＋ Arrears / advance entry</button>
@@ -83,7 +69,7 @@ export class FlatDetail {
   no = inject(ActivatedRoute).snapshot.paramMap.get('no')!;
   fmt = money; abs = Math.abs;
   flat = computed(() => this.store.master()!.flats.find(f => f.flatNo === this.no && !f.deleted));
-  st = computed(() => buildStatement(this.store.lines(), 'MAINT_RECV', this.store.range().from, this.store.range().to, this.no));
+  st = computed(() => markPending(buildStatement(this.store.lines(), 'MAINT_RECV', '0000-01-01', this.store.range().to, this.no), this.store.lines(), this.no, this.store.range().to));
 
   pend = computed(() => pendingBreakdown(this.store.lines(), this.no, this.store.range().to));
   dd = dispDate; monthsForm = signal(false); mFrom = signal(''); mTo = signal(''); mAmt = signal<number | null>(null);

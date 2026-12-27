@@ -18,6 +18,9 @@ import { dispDate, money } from '../core/utils';
           <div class="main">
             <div class="t" style="white-space:normal">{{ r.narration || r.reference || '—' }}</div>
             @if (r.reference && r.reference !== r.narration) { <div class="s">Ref: {{ r.reference }}</div> }
+            @if (r.pending !== undefined && r.dr > 0) {
+              <div class="s" [style.color]="r.pending ? 'var(--bad,#b91c1c)' : 'var(--ok,#0f766e)'"><b>{{ r.pending === 0 ? 'Paid' : r.pending < r.dr ? 'Part paid · pending ' + fmt(r.pending) : 'Pending' }}</b></div>
+            }
             <div class="s">@if (r.contraId) { {{ store.ledgerName(r.contraId) }} }@if (r.flatNo && showFlat) { · Flat {{ r.flatNo }} }</div>
           </div>
           <div style="text-align:right;flex:none">
