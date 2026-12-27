@@ -46,7 +46,7 @@ interface Row {
               <div class="t">{{ r.text }}</div>
               <div class="s">{{ dd(r.date) }}@if (r.chq) { · Chq {{ r.chq }} }
                 @if (r.tagged) { · {{ store.ledgerName(r.ledgerId) }}@if (r.flatNo) { · Flat {{ r.flatNo }} }@if (r.auto) { · <i>auto</i> } }
-                @else if (r.sugg?.suggestedLedgerId) { · <i>Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}@if (r.sugg!.suggestedFlatNo) { · {{ r.sugg!.suggestedFlatNo }} }</i> }
+                @else if (r.sugg?.suggestedLedgerId) { · <i class="out">Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}@if (r.sugg!.suggestedFlatNo) { · {{ r.sugg!.suggestedFlatNo }} }</i> }
               </div>
             </div>
             <div class="amt" [class.in]="r.amount>0" [class.out]="r.amount<0">{{ r.amount>0?'+':'−' }}{{ fmt(abs(r.amount)) }}</div>
@@ -62,7 +62,7 @@ interface Row {
                 <td style="white-space:nowrap">{{ dd(r.date) }}</td>
                 <td class="dim" style="word-break:break-word;max-width:260px">{{ r.ref }}@if (r.chq) { <br>Chq {{ r.chq }} }</td>
                 <td style="max-width:240px">{{ r.text }}</td>
-                <td>@if (r.tagged) { {{ store.ledgerName(r.ledgerId) }} } @else if (r.sugg?.suggestedLedgerId) { <i class="dim">Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}</i> } @else { <span class="out">Untagged</span> }</td>
+                <td>@if (r.tagged) { {{ store.ledgerName(r.ledgerId) }} } @else if (r.sugg?.suggestedLedgerId) { <i class="out">Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}</i> } @else { <span class="out">Untagged</span> }</td>
                 <td>{{ r.tagged ? r.flatNo : r.sugg?.suggestedFlatNo }}</td>
                 <td class="num">{{ r.amount<0 ? fmt(abs(r.amount)) : '' }}</td>
                 <td class="num">{{ r.amount>0 ? fmt(r.amount) : '' }}</td>
