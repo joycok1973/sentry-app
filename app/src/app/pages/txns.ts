@@ -4,7 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { payerKeys, payerLabel } from '../core/tagging';
-import { dispDate, money, monthName } from '../core/utils';
+import { dispDate, money, monthName, paiseToRupees, rupeesToPaise } from '../core/utils';
 import { BankTxn } from '../core/models';
 
 interface Row {
@@ -104,21 +104,41 @@ interface Row {
               }
             </select>
           </label>
-          @if (isFlatLedger()) {
+          @if (isFlatLedger() && splitMode()) {
+            <div class="f">Split between flats (total ₹{{ fmt(t.credit || t.debit) }})
+              @for (s of splits(); track $index) {
+                <div class="row-btns" style="margin-bottom:6px">
+                  <select style="flex:1" [ngModel]="s.flatNo" (ngModelChange)="setSplit($index, 'flatNo', $event)">
+                    <option value="">Flat…</option>
+                    @for (f of store.flatsList(); track f.id) { <option [value]="f.flatNo">{{ f.flatNo }}@if (f.ownerName) { — {{ f.ownerName }} }</option> }
+                  </select>
+                  <input type="number" inputmode="decimal" step="0.01" style="width:120px" placeholder="₹ amount" [ngModel]="s.amount" (ngModelChange)="setSplit($index, 'amount', $event)">
+                  <button class="btn small ghost" (click)="dropSplit($index)" aria-label="Remove">✕</button>
+                </div>
+              }
+              <div class="row-btns">
+                <button class="btn small ghost" (click)="addSplit(t)">＋ Add flat</button>
+                <button class="btn small ghost" (click)="evenSplit(t)">Divide equally</button>
+                <button class="btn small ghost" (click)="splitMode.set(false)">Single flat</button>
+              </div>
+              <p [class]="splitLeft(t) === 0 ? 'muted' : 'out'" style="margin:6px 0 0">{{ splitLeft(t) === 0 ? 'Fully allocated ✓' : (splitLeft(t) > 0 ? '₹' + fmt(splitLeft(t)) + ' left to allocate' : '₹' + fmt(-splitLeft(t)) + ' over') }}</p>
+            </div>
+          } @else if (isFlatLedger()) {
             <label class="f">Flat no.
               <select [ngModel]="flat()" (ngModelChange)="flat.set($event)">
                 <option value="">Select flat…</option>
                 @for (f of store.flatsList(); track f.id) { <option [value]="f.flatNo">{{ f.flatNo }} — {{ f.ownerName }}</option> }
               </select>
             </label>
+            <button class="btn small ghost" style="margin-bottom:12px" (click)="startSplit(t)">One payment for several flats? Split it</button>
           }
-          @if (similar(t).length) {
+          @if (similar(t).length && !splitMode()) {
             <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
               <input type="checkbox" [ngModel]="applyAll()" (ngModelChange)="applyAll.set($event)"> Apply to {{ similar(t).length }} similar untagged entries
             </label>
           }
           <div class="row-btns">
-            <button class="btn" style="flex:1" [disabled]="!ledger() || (isFlatLedger() && !flat())" (click)="save(t)">Save</button>
+            <button class="btn" style="flex:1" [disabled]="!canSave(t)" (click)="save(t)">Save</button>
             <button class="btn ghost" (click)="saveNarration(t)">Save narration only</button>
             @if (t.status==='tagged') { <button class="btn ghost" (click)="clear(t)">Clear tag</button> }
           </div>
@@ -135,6 +155,7 @@ export class Txns {
   private router = inject(Router);
   filters = [{ k: 'all', l: 'All' }, { k: 'untagged', l: 'To tag' }, { k: 'tagged', l: 'Tagged' }, { k: 'manual', l: 'Manual' }];
   filter = signal('all'); q = signal(''); month = signal('');
+  splitMode = signal(false); splits = signal<{ flatNo: string; amount: number | null }[]>([]);
   sel = signal<BankTxn | null>(null); narr = signal(''); ledger = signal(''); flat = signal(''); applyAll = signal(true);
   fmt = money; dd = dispDate; mn = monthName; abs = Math.abs;
 
@@ -146,7 +167,7 @@ export class Txns {
   private all = computed<Row[]>(() => {
     const fy = this.store.fy()!;
     const b = fy.bankTxns.filter(t => !t.deleted).map<Row>(t => ({
-      kind: 'bank', id: t.id, date: t.date, text: t.narration && t.narration !== t.reference ? t.narration : payerLabel(t), amount: t.credit - t.debit, ledgerId: t.ledgerId, flatNo: t.flatNo,
+      kind: 'bank', id: t.id, date: t.date, text: t.narration && t.narration !== t.reference ? t.narration : payerLabel(t), amount: t.credit - t.debit, ledgerId: t.ledgerId, flatNo: t.splits?.length ? t.splits.map(x => x.flatNo).join(' + ') : t.flatNo,
       tagged: t.status === 'tagged', sugg: t, chq: t.chqNo, ref: t.reference,
     }));
     const m = fy.manualTxns.filter(t => !t.deleted).map<Row>(t => ({
@@ -194,9 +215,34 @@ export class Txns {
     this.ledger.set(t.status === 'tagged' ? t.ledgerId ?? '' : t.suggestedLedgerId ?? '');
     this.flat.set(t.status === 'tagged' ? t.flatNo ?? '' : t.suggestedFlatNo ?? '');
     this.applyAll.set(true);
+    if (t.splits?.length) { this.splits.set(t.splits.map(s => ({ flatNo: s.flatNo, amount: paiseToRupees(s.amount) }))); this.splitMode.set(true); }
+    else { this.splits.set([]); this.splitMode.set(false); }
+  }
+  startSplit(t: BankTxn) { this.splitMode.set(true); this.splits.set([{ flatNo: this.flat(), amount: null }, { flatNo: '', amount: null }]); }
+  setSplit(i: number, k: 'flatNo' | 'amount', v: string | number | null) { this.splits.update(a => a.map((s, n) => n === i ? { ...s, [k]: v } : s)); }
+  dropSplit(i: number) { this.splits.update(a => a.filter((_, n) => n !== i)); }
+  addSplit(t: BankTxn) { this.splits.update(a => [...a, { flatNo: '', amount: paiseToRupees(Math.max(0, this.splitLeft(t))) || null }]); }
+  evenSplit(t: BankTxn) {
+    const n = this.splits().length, total = t.credit || t.debit; if (!n) return;
+    const base = Math.floor(total / n);
+    this.splits.update(a => a.map((s, i) => ({ ...s, amount: paiseToRupees(i === n - 1 ? total - base * (n - 1) : base) })));
+  }
+  splitLeft(t: BankTxn) { return (t.credit || t.debit) - this.splits().reduce((s, x) => s + rupeesToPaise(Number(x.amount) || 0), 0); }
+  canSave(t: BankTxn) {
+    if (!this.ledger()) return false;
+    if (!this.isFlatLedger()) return true;
+    if (!this.splitMode()) return !!this.flat();
+    const f = this.splits().map(s => s.flatNo);
+    return f.length >= 2 && f.every(x => x) && new Set(f).size === f.length && this.splitLeft(t) === 0 && this.splits().every(s => (Number(s.amount) || 0) > 0);
   }
   useSuggestion(t: BankTxn) { this.store.tag([t.id], t.suggestedLedgerId!, t.suggestedFlatNo); this.sel.set(null); }
   save(t: BankTxn) {
+    if (this.isFlatLedger() && this.splitMode()) {
+      this.store.tagSplit(t.id, this.ledger(), this.splits().map(s => ({ flatNo: s.flatNo, amount: rupeesToPaise(Number(s.amount) || 0) })));
+      this.store.setNarration(t.id, this.narr().trim());
+      this.sel.set(null);
+      return;
+    }
     const ids = [t.id, ...(this.applyAll() ? this.similar(t).map(x => x.id) : [])];
     this.store.tag(ids, this.ledger(), this.isFlatLedger() ? this.flat() : undefined);
     this.store.setNarration(t.id, this.narr().trim());

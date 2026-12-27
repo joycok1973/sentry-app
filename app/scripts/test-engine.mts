@@ -95,3 +95,15 @@ assert(stMonth.opening + stMonth.totalDr - stMonth.totalCr === stMonth.closing, 
   const bills = one.rows.filter(r => r.dr > 0);
   assert(one.opening === 0 && bills.length === 3 && bills[0].pending === 0 && bills[1].pending === 250000 && bills[2].pending === 375000, 'single flat statement flags Jan paid, Apr part paid, May pending');
 }
+
+{
+  const f: any = { schema: 1, fy: '2026-27', openingBalances: [], imports: [], manualTxns: [], demands: [], flatDues: [],
+    bankTxns: [{ id: 'b1', fp: 'x', importId: 'i', date: '2026-05-02', chqNo: '', reference: 'UPI-OWNER', narration: 'Owner two flats', cod: '', debit: 0, credit: 750000, balance: 750000,
+      ledgerId: 'MAINT_RECV', status: 'tagged', splits: [{ flatNo: '3A', amount: 375000 }, { flatNo: '3B', amount: 375000 }], rev: 1, updatedAt: '', updatedBy: '' }] };
+  for (const fl of ['3A', '3B']) f.demands.push({ id: 'd-' + fl, flatNo: fl, month: '2026-05', amount: 375000, rev: 1, updatedAt: '', updatedBy: '' });
+  const ls = buildLines(master, f, '2026-04-01');
+  const a = buildStatement(ls, 'MAINT_RECV', '2026-04-01', '2027-03-31', '3A'), b = buildStatement(ls, 'MAINT_RECV', '2026-04-01', '2027-03-31', '3B');
+  assert(a.closing === 0 && b.closing === 0, 'one payment split across two flats clears both flats');
+  assert(trialBalance(master, ls, '2027-03-31').totalDr === trialBalance(master, ls, '2027-03-31').totalCr, 'TB tallies with a split payment');
+  assert(buildStatement(ls, 'BANK', '2026-04-01', '2027-03-31').rows.filter(r => r.ref === 'bank').length === 2 && buildStatement(ls, 'BANK', '2026-04-01', '2027-03-31').closing === 750000, 'bank ledger still receives the full amount');
+}

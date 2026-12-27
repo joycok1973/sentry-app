@@ -45,6 +45,7 @@ export interface BankTxn extends Rec {
   narration: string;   // user's own description; starts as a copy of the reference
   debit: number; credit: number; balance: number;
   ledgerId?: string; flatNo?: string; tagSource?: 'auto' | 'rule' | 'manual';
+  splits?: { flatNo: string; amount: number }[];   // one payment shared by several flats (amounts add up to the entry)
   suggestedLedgerId?: string; suggestedFlatNo?: string; confidence?: number; reason?: string;
   status: 'untagged' | 'tagged'; linkedTxnId?: string; payerKey?: string;
 }

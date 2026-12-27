@@ -248,7 +248,7 @@ export class Store {
     this.editFy(`Tag ${ids.length} line${ids.length > 1 ? 's' : ''}`, d => {
       for (const t of d.bankTxns) {
         if (!ids.includes(t.id)) continue;
-        t.ledgerId = ledgerId; t.flatNo = flatNo; t.status = 'tagged'; t.tagSource = source;
+        t.ledgerId = ledgerId; t.flatNo = flatNo; t.status = 'tagged'; t.tagSource = source; t.splits = undefined;
         this.stamp(t);
       }
     });
@@ -309,10 +309,20 @@ export class Store {
     this.editMaster('Invoice reopened', m => { const i = m.invoices?.find(x => x.id === id); if (i) { i.status = 'pending'; i.paidDate = undefined; i.paidNote = undefined; i.paidTxnId = undefined; this.stamp(i); } });
   }
 
+  /** One bank entry shared by several flats (e.g. one owner paying for two flats with a single transfer). */
+  tagSplit(id: string, ledgerId: string, splits: { flatNo: string; amount: number }[]) {
+    this.editFy('Split payment across flats', d => {
+      const t = d.bankTxns.find(x => x.id === id);
+      if (!t) return;
+      t.ledgerId = ledgerId; t.flatNo = undefined; t.splits = splits.filter(s => s.amount > 0);
+      t.status = 'tagged'; t.tagSource = 'manual'; this.stamp(t);
+    });
+  }
+
   untag(id: string) {
     this.editFy('Clear tag', d => {
       const t = d.bankTxns.find(x => x.id === id);
-      if (t) { t.status = 'untagged'; t.ledgerId = undefined; t.flatNo = undefined; this.stamp(t); }
+      if (t) { t.status = 'untagged'; t.ledgerId = undefined; t.flatNo = undefined; t.splits = undefined; this.stamp(t); }
     });
   }
 

@@ -35,8 +35,14 @@ export function buildLines(master: Master, fy: FyData, fyFrom: string): Line[] {
     const l = t.status === 'tagged' && t.ledgerId ? t.ledgerId : SYS.SUSP;
     const flatNo = t.status === 'tagged' ? t.flatNo : undefined;
     const ref = t.reference ?? t.narration, nar = t.narration || ref;
-    if (t.credit) post(t.date, 'bank', t.id, ref, nar, bank, undefined, l, flatNo, t.credit);
-    if (t.debit) post(t.date, 'bank', t.id, ref, nar, l, flatNo, bank, undefined, t.debit);
+    const total = t.credit || t.debit;
+    const parts = t.status === 'tagged' && t.splits?.length && t.splits.reduce((s, x) => s + x.amount, 0) === total
+      ? t.splits.map(x => ({ flatNo: x.flatNo as string | undefined, amount: x.amount, nar: `${nar} (flat ${x.flatNo}: ${(x.amount / 100).toFixed(2)} of ${(total / 100).toFixed(2)})` }))
+      : [{ flatNo, amount: total, nar }];
+    for (const p of parts) {
+      if (t.credit) post(t.date, 'bank', t.id, ref, p.nar, bank, undefined, l, p.flatNo, p.amount);
+      if (t.debit) post(t.date, 'bank', t.id, ref, p.nar, l, p.flatNo, bank, undefined, p.amount);
+    }
   }
   for (const m of live(fy.manualTxns)) {
     const pay = m.mode === 'cash' ? SYS.CASH : bank;
