@@ -20,7 +20,7 @@ app-root { display: block; max-width: 480px; margin: 0 auto; min-height: 100dvh;
 /* every screen: compact list on phones, ledger-style table when there is room (and on print) */
 .only-d { display: none; }
 @media (min-width: 760px), print { .only-m { display: none !important; } .only-d { display: block; } .grid2.grid4w { grid-template-columns: repeat(4, 1fr); } .cols2w { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; } }
-table.tbl tr.click { cursor: pointer; } table.tbl tr.click:hover td { background: var(--bg); }
+table.tbl tr.click { cursor: pointer; } 
 table.tbl td.dim { color: var(--muted); }
 @media (min-width: 520px) { app-root { box-shadow: 0 0 0 1px var(--line), 0 10px 40px rgba(0,0,0,.12); } }
 
@@ -103,3 +103,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; font-vari
 table.tbl tr.sel td { background: color-mix(in srgb, var(--brand) 14%, var(--card)); }
 table.tbl td.acct { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 table.tbl td.acct:hover { background: color-mix(in srgb, var(--brand) 22%, var(--card)); }
+@media (hover: hover) { table.tbl tbody tr:not(.tot):not(.grp):hover td { background: color-mix(in srgb, #2563eb 11%, var(--card)); } }
+table.tbl tbody tr.sel td, table.tbl tbody tr.sel:hover td { background: color-mix(in srgb, var(--brand) 18%, var(--card)); }
+table.tbl tbody tr:not(.tot):not(.grp) td.acct:hover { background: color-mix(in srgb, var(--brand) 28%, var(--card)); }
