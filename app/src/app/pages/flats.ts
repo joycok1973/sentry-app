@@ -63,7 +63,7 @@ import { money, paiseToRupees, rupeesToPaise, todayIso } from '../core/utils';
         <label class="f">Owner name<input [ngModel]="owner()" (ngModelChange)="owner.set($event)"></label>
         <label class="f">Tenant name (optional)<input [ngModel]="tenant()" (ngModelChange)="tenant.set($event)"></label>
         <label class="f">Monthly maintenance (₹)<input type="number" inputmode="decimal" [ngModel]="monthly()" (ngModelChange)="monthly.set($event)"></label>
-        <p class="muted" style="margin-top:0">Old dues and advances are entered under More → Old dues (brought forward).</p>
+        <p class="muted" style="margin-top:0">Pending MMC and advances are entered under More → Pending MMC (Opening).</p>
         @if (err()) { <div class="banner err">{{ err() }}</div> }
         <button class="btn block" (click)="save()">Save</button>
       </app-sheet>

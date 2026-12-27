@@ -10,15 +10,15 @@ import { dispDate, money, paiseToRupees, rupeesToPaise, uuid } from '../core/uti
   selector: 'app-old-dues',
   imports: [AppBar, Sheet, FormsModule],
   template: `
-    <app-bar title="Old dues (brought forward)" [back]="true">
+    <app-bar title="Pending MMC (Opening)" [back]="true">
       @if (store.canEdit()) { <button class="icon-btn" (click)="add()" aria-label="Add entry">＋</button> }
     </app-bar>
     <div class="page">
       <div class="grid2" style="margin-bottom:12px">
-        <div class="stat"><div class="k">Total old dues</div><div class="v out">{{ fmt(total()) }}</div></div>
+        <div class="stat"><div class="k">Total pending MMC</div><div class="v out">{{ fmt(total()) }}</div></div>
         <div class="stat"><div class="k">Records</div><div class="v">{{ rows().length }}</div></div>
       </div>
-      <p class="muted" style="margin:0 0 8px;font-size:12.5px">Arrears (or advances) of each flat from before this app was used. Each record has its own date, reference and narration and shows on the flat's statement.</p>
+      <p class="muted" style="margin:0 0 8px;font-size:12.5px">Pending MMC (or advances) of each flat from before this app was used. Each record has its own date, reference and narration and shows on the flat's statement.</p>
       @if (store.canEdit()) {
         <div class="row-btns" style="margin-bottom:12px">
           <button class="btn small" style="flex:1" (click)="add()">＋ Add entry</button>
@@ -37,7 +37,7 @@ import { dispDate, money, paiseToRupees, rupeesToPaise, uuid } from '../core/uti
               <div class="s">{{ dd(d.date) }}@if (d.reference) { · {{ d.reference }} }</div></div>
             <div class="amt" [class.out]="d.amount>0" [class.in]="d.amount<0">{{ d.amount<0 ? 'Adv ' + fmt(-d.amount) : fmt(d.amount) }}</div>
           </div>
-        } @empty { <div class="empty">No old dues entered.</div> }
+        } @empty { <div class="empty">No pending MMC entered.</div> }
       </div>
       <div class="only-d" style="overflow-x:auto">
         <table class="tbl">
@@ -46,7 +46,7 @@ import { dispDate, money, paiseToRupees, rupeesToPaise, uuid } from '../core/uti
             @for (d of rows(); track d.id) {
               <tr class="click" (click)="edit(d)"><td><b>{{ d.flatNo }}</b></td><td style="white-space:nowrap">{{ dd(d.date) }}</td><td>{{ d.reference }}</td><td>{{ d.narration }}</td>
                 <td class="num">{{ d.amount>0 ? fmt(d.amount) : '' }}</td><td class="num">{{ d.amount<0 ? fmt(-d.amount) : '' }}</td></tr>
-            } @empty { <tr><td colspan="6" class="muted" style="text-align:center">No old dues entered.</td></tr> }
+            } @empty { <tr><td colspan="6" class="muted" style="text-align:center">No pending MMC entered.</td></tr> }
           </tbody>
           <tfoot><tr style="background:var(--bg)"><td colspan="4"><b>Net due</b></td><td class="num" colspan="2"><b>{{ fmt(total()) }}</b></td></tr></tfoot>
         </table>
@@ -55,7 +55,7 @@ import { dispDate, money, paiseToRupees, rupeesToPaise, uuid } from '../core/uti
 
     @if (form()) {
       <app-sheet (closed)="form.set(false)">
-        <h2 style="font-size:17px;margin-bottom:12px">{{ editId() ? 'Edit' : 'Add' }} old due</h2>
+        <h2 style="font-size:17px;margin-bottom:12px">{{ editId() ? 'Edit' : 'Add' }} pending MMC</h2>
         <label class="f">Flat
           <select [ngModel]="flatNo()" (ngModelChange)="flatNo.set($event)" [disabled]="!!editId()">
             <option value="">Select flat…</option>

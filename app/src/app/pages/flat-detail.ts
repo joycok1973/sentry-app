@@ -21,7 +21,7 @@ import { StatementView } from './statement-view';
           <div class="k">{{ st().closing > 0 ? 'outstanding · ' + pend().items.length + ' pending ' + (pend().items.length === 1 ? 'record' : 'records') : st().closing < 0 ? 'advance' : 'nothing due' }}</div></div>
       }
       <div class="row-btns" style="margin-bottom:12px">
-        @if (store.canEdit()) { <a class="btn small ghost" routerLink="/old-dues">Old dues entry</a> }
+        @if (store.canEdit()) { <a class="btn small ghost" routerLink="/old-dues">Pending MMC entry</a> }
         <a class="btn small ghost" [routerLink]="['/statement']" [queryParams]="{ ledger: 'MAINT_RECV', flat: no }">Custom period</a>
       </div>
       <p class="muted" style="margin:0 0 8px">Statement of account · MMC · {{ store.fyLabel() }}</p>
