@@ -16,7 +16,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
   font: 15px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
 body { overscroll-behavior-y: contain; }
 app-root { display: block; max-width: 480px; margin: 0 auto; min-height: 100dvh; background: var(--bg); position: relative; }
-@media (min-width: 760px) { app-root, .tabs { max-width: 960px; } }
+@media (min-width: 760px) { app-root, .tabs { max-width: 1400px; } }
 /* every screen: compact list on phones, ledger-style table when there is room (and on print) */
 .only-d { display: none; }
 @media (min-width: 760px), print { .only-m { display: none !important; } .only-d { display: block; } .grid2.grid4w { grid-template-columns: repeat(4, 1fr); } .cols2w { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; } }
