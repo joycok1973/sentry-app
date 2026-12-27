@@ -1,13 +1,14 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ConfigService } from './config.service';
 import { AuthError, ConflictError, GithubService, NetworkError } from './github.service';
-import { BankTxn, Demand, Flat, FyData, Ledger, Master, OpeningBal, Rec } from './models';
+import { BankTxn, Demand, Flat, FlatDue, FyData, Invoice, Ledger, Master, OpeningBal, Rec } from './models';
 import { mergeDoc } from './merge';
 import { newFy, newMaster } from './seed';
 import { buildLines, carryForwardLines } from './ledger-engine';
 import { ParsedStatement } from './statement-parser';
 import { payerKeys, suggest } from './tagging';
 import { fyLabelOf, fyMonths, fyRange, hash, txnFingerprint, uuid } from './utils';
+import { PreparedFile, safeName, toAttachment } from './attach';
 import { SealedToken, kvDel, kvGet, kvSet, openToken, sealToken } from './vault';
 
 type SyncState = 'synced' | 'pending' | 'saving' | 'offline' | 'error';
@@ -42,6 +43,8 @@ export class Store {
     const m = this.master(), f = this.fy();
     return m && f ? buildLines(m, f, this.range().from) : [];
   });
+  readonly invoices = computed(() => (this.master()?.invoices ?? []).filter(i => !i.deleted)
+    .sort((a, b) => b.date.localeCompare(a.date)));
   readonly ledgerMap = computed(() => new Map((this.master()?.ledgers ?? []).map(l => [l.id, l])));
   readonly flatsList = computed(() => (this.master()?.flats ?? []).filter(f => !f.deleted && f.active)
     .sort((a, b) => a.flatNo.localeCompare(b.flatNo, undefined, { numeric: true })));
@@ -123,9 +126,13 @@ export class Store {
     if (!online) this.setSync('offline', 'Offline - showing saved data');
     if (!master) { this.needsInit.set(true); this.master.set(null); return; }
     this.needsInit.set(false);
+    master.invoices ??= [];
     this.master.set(master);
-    if (fyData) this.fy.set(fyData);
-    else { this.fy.set(newFy(fy)); if (this.canEdit()) this.markDirty('fy', `Start financial year ${fy}`); }
+    if (fyData) {   // older files had only the bank text in `narration`
+      for (const t of fyData.bankTxns) if (t.reference === undefined) t.reference = t.narration;
+      fyData.flatDues ??= [];
+      this.fy.set(fyData);
+    } else { this.fy.set(newFy(fy)); if (this.canEdit()) this.markDirty('fy', `Start financial year ${fy}`); }
     await this.persist();
     if (this.dirty.master || this.dirty.fy) this.flush();
     else if (online) this.setSync('synced', '');
@@ -200,7 +207,7 @@ export class Store {
       if (seen.has(fp)) { dup++; continue; }
       seen.add(fp);
       const bt: BankTxn = {
-        id: uuid(), fp, importId, date: t.date, chqNo: t.chqNo, narration: t.narration, cod: t.cod,
+        id: uuid(), fp, importId, date: t.date, chqNo: t.chqNo, reference: t.narration, narration: t.narration, cod: t.cod,
         debit: t.debit, credit: t.credit, balance: t.balance, status: 'untagged', rev: 0, updatedAt: '', updatedBy: '',
       };
       bt.payerKey = payerKeys(bt)[0];
@@ -210,9 +217,9 @@ export class Store {
     fresh.forEach((t, i) => {
       const s = suggest(t, master, history);
       if (s) { t.suggestedLedgerId = s.ledgerId; t.suggestedFlatNo = s.flatNo; t.confidence = s.confidence; t.reason = s.reason; }
-      if (/^CHARGES FOR/i.test(t.narration)) {   // pair a bank charge with the adjacent NEFT
+      if (/^CHARGES FOR/i.test(t.reference)) {   // pair a bank charge with the adjacent NEFT
         const next = fresh[i + 1], prev = fresh[i - 1];
-        const mate = next && /^NEFT|^RTGS/i.test(next.narration) ? next : prev && /^NEFT|^RTGS/i.test(prev.narration) ? prev : undefined;
+        const mate = next && /^NEFT|^RTGS/i.test(next.reference) ? next : prev && /^NEFT|^RTGS/i.test(prev.reference) ? prev : undefined;
         if (mate) t.linkedTxnId = mate.id;
       }
     });
@@ -267,6 +274,39 @@ export class Store {
         this.stamp(t);
       }
     });
+  }
+
+  setNarration(id: string, text: string) {
+    const cur = this.fy()!.bankTxns.find(x => x.id === id);
+    if (!cur || cur.narration === text) return;
+    this.editFy('Edit narration', d => { const t = d.bankTxns.find(x => x.id === id); if (t) { t.narration = text; this.stamp(t); } });
+  }
+
+  saveFlatDue(rec: FlatDue) { this.editFy(`Flat ${rec.flatNo} dues`, d => { (d.flatDues ??= []); this.upsert(d.flatDues, rec); }); }
+  removeFlatDue(id: string) { this.editFy('Delete flat dues entry', d => this.remove(d.flatDues ?? [], id)); }
+
+  // ---------- pending invoices (memo list, not posted to the books) ----------
+  async saveInvoice(rec: Invoice, newFiles: PreparedFile[]): Promise<void> {
+    const uploaded = [];
+    for (const f of newFiles) {   // attachments are uploaded straight to the repo; this needs a connection
+      const path = `attachments/inv-${rec.id}/${Date.now()}-${safeName(f.name)}`;
+      await this.gh.putBase64(path, f.b64, undefined, `Attach ${f.name} to invoice ${rec.reference || rec.vendor} [${this.user()}]`);
+      uploaded.push(toAttachment(f, path));
+    }
+    rec.attachments = [...rec.attachments, ...uploaded];
+    this.editMaster(`Invoice ${rec.vendor} ${rec.reference}`.trim(), m => { m.invoices ??= []; this.upsert(m.invoices, rec); });
+  }
+  removeInvoice(id: string) { this.editMaster('Delete invoice', m => this.remove(m.invoices ?? [], id)); }
+  async removeAttachment(inv: Invoice, path: string) {
+    this.editMaster('Remove attachment', m => { const i = m.invoices?.find(x => x.id === inv.id); if (i) { i.attachments = i.attachments.filter(a => a.path !== path); this.stamp(i); } });
+    try { await this.gh.deleteFile(path, `Remove attachment [${this.user()}]`); } catch { /* file stays in the repo; harmless */ }
+  }
+  attachmentBlob(path: string) { return this.gh.getBlob(path); }
+  markInvoicePaid(id: string, date: string, note: string, txnId?: string) {
+    this.editMaster('Invoice paid', m => { const i = m.invoices?.find(x => x.id === id); if (i) { i.status = 'paid'; i.paidDate = date; i.paidNote = note; i.paidTxnId = txnId; this.stamp(i); } });
+  }
+  reopenInvoice(id: string) {
+    this.editMaster('Invoice reopened', m => { const i = m.invoices?.find(x => x.id === id); if (i) { i.status = 'pending'; i.paidDate = undefined; i.paidNote = undefined; i.paidTxnId = undefined; this.stamp(i); } });
   }
 
   untag(id: string) {

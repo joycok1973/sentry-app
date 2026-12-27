@@ -62,14 +62,32 @@ export class GithubService {
   }
 
   async putFile(path: string, text: string, sha: string | undefined, message: string): Promise<string> {
+    return this.putBase64(path, b64encode(text), sha, message);
+  }
+
+  async putBase64(path: string, content: string, sha: string | undefined, message: string): Promise<string> {
     const r = await this.req(`/repos/${this.repo}/contents/${path}`, {
       method: 'PUT',
-      body: JSON.stringify({ message, content: b64encode(text), branch: this.branch, ...(sha ? { sha } : {}) }),
+      body: JSON.stringify({ message, content, branch: this.branch, ...(sha ? { sha } : {}) }),
     });
     if (r.status === 409 || r.status === 422) throw new ConflictError('Remote file changed');
     if (r.status === 401) throw new AuthError('Invalid or expired token');
     if (r.status === 403 || r.status === 404) throw new AuthError('No write access to the repository');
     if (!r.ok) throw new Error(`GitHub error ${r.status}`);
     return (await r.json()).content.sha;
+  }
+
+  /** Raw bytes of a file in the repo (attachments). */
+  async getBlob(path: string): Promise<Blob> {
+    const r = await this.req(`/repos/${this.repo}/contents/${path}?ref=${encodeURIComponent(this.branch)}`, { headers: { Accept: 'application/vnd.github.raw+json' } });
+    if (!r.ok) throw new Error(r.status === 404 ? 'File not found in the repository' : `GitHub error ${r.status}`);
+    return r.blob();
+  }
+
+  async deleteFile(path: string, message: string): Promise<void> {
+    const meta = await this.req(`/repos/${this.repo}/contents/${path}?ref=${encodeURIComponent(this.branch)}`);
+    if (!meta.ok) return;
+    const sha = (await meta.json()).sha;
+    await this.req(`/repos/${this.repo}/contents/${path}`, { method: 'DELETE', body: JSON.stringify({ message, sha, branch: this.branch }) });
   }
 }

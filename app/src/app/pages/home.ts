@@ -33,6 +33,11 @@ import { money, monthEnd, todayIso } from '../core/utils';
         <a class="stat" routerLink="/flats"><div class="k">Flats outstanding</div><div class="v out">{{ fmt(dueTotal()) }}</div><div class="k">{{ dueCount() }} flats owe</div></a>
       </div>
 
+      <a class="card" routerLink="/invoices" style="display:block">
+        <h3>Pending invoices</h3>
+        <b class="out">₹{{ fmt(pendingInv().total) }}</b> <span class="muted">· {{ pendingInv().count }} to pay</span>
+      </a>
+
       <div class="card">
         <h3>Quick actions</h3>
         <div class="row-btns">
@@ -55,6 +60,10 @@ export class Home {
   private net = (id: string) => this.store.lines().filter(l => l.ledgerId === id && l.date <= this.asAt()).reduce((s, l) => s + l.dr - l.cr, 0);
   bank = computed(() => this.net('BANK'));
   cash = computed(() => this.net('CASH'));
+  pendingInv = computed(() => {
+    const p = this.store.invoices().filter(i => i.status === 'pending');
+    return { count: p.length, total: p.reduce((s, i) => s + i.amount, 0) };
+  });
   untagged = computed(() => this.store.fy()!.bankTxns.filter(t => !t.deleted && t.status === 'untagged').length);
   hasOpening = computed(() => this.store.fy()!.openingBalances.some(o => !o.deleted));
   pnl = computed(() => {

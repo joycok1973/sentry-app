@@ -9,7 +9,7 @@ import { BankTxn } from '../core/models';
 
 interface Row {
   kind: 'bank' | 'manual'; id: string; date: string; text: string; amount: number;
-  ledgerId?: string; flatNo?: string; tagged: boolean; sugg?: BankTxn; chq?: string;
+  ledgerId?: string; flatNo?: string; tagged: boolean; sugg?: BankTxn; chq?: string; ref?: string;
 }
 
 @Component({
@@ -24,7 +24,7 @@ interface Row {
         @for (f of filters; track f.k) { <button [class.on]="filter()===f.k" (click)="filter.set(f.k)">{{ f.l }}@if (f.k==='untagged' && untaggedCount()) { ({{ untaggedCount() }}) }</button> }
       </div>
       <div class="row-btns searchbox">
-        <input class="in" style="flex:1" placeholder="Search narration, flat, amount" [ngModel]="q()" (ngModelChange)="q.set($event)">
+        <input class="in" style="flex:1" placeholder="Search reference, narration, flat, amount" [ngModel]="q()" (ngModelChange)="q.set($event)">
         <select class="in" style="width:120px" [ngModel]="month()" (ngModelChange)="month.set($event)">
           <option value="">All months</option>
           @for (m of store.months(); track m) { <option [value]="m">{{ mn(m) }}</option> }
@@ -54,7 +54,8 @@ interface Row {
 
     @if (sel(); as t) {
       <app-sheet (closed)="sel.set(null)">
-        <h2 style="font-size:17px">{{ t.narration }}</h2>
+        <div class="muted" style="font-size:12px">Reference (bank)</div>
+        <h2 style="font-size:15px;word-break:break-all;margin-bottom:6px">{{ t.reference }}</h2>
         <p class="muted" style="margin:2px 0 12px">{{ dd(t.date) }}@if (t.chqNo) { · Chq {{ t.chqNo }} } · {{ t.cod }} ·
           <b [class.in]="t.credit>0" [class.out]="t.debit>0">{{ t.credit ? '+' + fmt(t.credit) : '−' + fmt(t.debit) }}</b></p>
         @if (t.status==='untagged' && t.suggestedLedgerId && store.canEdit() && !(store.ledgerMap().get(t.suggestedLedgerId)?.isFlatLedger && !t.suggestedFlatNo)) {
@@ -64,7 +65,18 @@ interface Row {
             <div style="margin-top:8px"><button class="btn small" (click)="useSuggestion(t)">Use suggestion</button></div>
           </div>
         }
+        @if (store.canEdit() && t.debit > 0 && matchInv(t).length) {
+          <div class="banner">Matches pending invoice@if (matchInv(t).length > 1) { s }:
+            @for (i of matchInv(t); track i.id) {
+              <div style="margin-top:6px"><b>{{ i.vendor }}</b>@if (i.reference) { · {{ i.reference }} }
+                <button class="btn small" style="margin-left:6px" (click)="payInvoice(i.id, t)">Mark paid</button></div>
+            }
+          </div>
+        }
         @if (store.canEdit()) {
+          <label class="f">Narration
+            <input [ngModel]="narr()" (ngModelChange)="narr.set($event)" placeholder="Add details, e.g. Flat 5A maintenance April">
+          </label>
           <label class="f">Account head
             <select [ngModel]="ledger()" (ngModelChange)="ledger.set($event)">
               <option value="">Select…</option>
@@ -88,6 +100,7 @@ interface Row {
           }
           <div class="row-btns">
             <button class="btn" style="flex:1" [disabled]="!ledger() || (isFlatLedger() && !flat())" (click)="save(t)">Save</button>
+            <button class="btn ghost" (click)="saveNarration(t)">Save narration only</button>
             @if (t.status==='tagged') { <button class="btn ghost" (click)="clear(t)">Clear tag</button> }
           </div>
         } @else {
@@ -103,7 +116,7 @@ export class Txns {
   private router = inject(Router);
   filters = [{ k: 'all', l: 'All' }, { k: 'untagged', l: 'To tag' }, { k: 'tagged', l: 'Tagged' }, { k: 'manual', l: 'Manual' }];
   filter = signal('all'); q = signal(''); month = signal('');
-  sel = signal<BankTxn | null>(null); ledger = signal(''); flat = signal(''); applyAll = signal(true);
+  sel = signal<BankTxn | null>(null); narr = signal(''); ledger = signal(''); flat = signal(''); applyAll = signal(true);
   fmt = money; dd = dispDate; mn = monthName; abs = Math.abs;
 
   constructor() {
@@ -114,8 +127,8 @@ export class Txns {
   private all = computed<Row[]>(() => {
     const fy = this.store.fy()!;
     const b = fy.bankTxns.filter(t => !t.deleted).map<Row>(t => ({
-      kind: 'bank', id: t.id, date: t.date, text: payerLabel(t), amount: t.credit - t.debit, ledgerId: t.ledgerId, flatNo: t.flatNo,
-      tagged: t.status === 'tagged', sugg: t, chq: t.chqNo,
+      kind: 'bank', id: t.id, date: t.date, text: t.narration && t.narration !== t.reference ? t.narration : payerLabel(t), amount: t.credit - t.debit, ledgerId: t.ledgerId, flatNo: t.flatNo,
+      tagged: t.status === 'tagged', sugg: t, chq: t.chqNo, ref: t.reference,
     }));
     const m = fy.manualTxns.filter(t => !t.deleted).map<Row>(t => ({
       kind: 'manual', id: t.id, date: t.date, text: t.narration, amount: t.type === 'income' ? t.amount : -t.amount,
@@ -131,7 +144,7 @@ export class Txns {
       if (f === 'tagged' && !(r.tagged && r.kind === 'bank')) return false;
       if (f === 'manual' && r.kind !== 'manual') return false;
       if (mo && !r.date.startsWith(mo)) return false;
-      if (q && !(r.text.toLowerCase().includes(q) || (r.flatNo ?? '').toLowerCase() === q || this.store.ledgerName(r.ledgerId).toLowerCase().includes(q)
+      if (q && !(r.text.toLowerCase().includes(q) || (r.ref ?? '').toLowerCase().includes(q) || (r.flatNo ?? '').toLowerCase() === q || this.store.ledgerName(r.ledgerId).toLowerCase().includes(q)
         || (Math.abs(r.amount) / 100).toString().includes(q))) return false;
       return true;
     });
@@ -158,6 +171,7 @@ export class Txns {
     if (r.kind === 'manual') { this.router.navigate(['/entry'], { queryParams: { id: r.id } }); return; }
     const t = this.store.fy()!.bankTxns.find(x => x.id === r.id)!;
     this.sel.set(t);
+    this.narr.set(t.narration);
     this.ledger.set(t.status === 'tagged' ? t.ledgerId ?? '' : t.suggestedLedgerId ?? '');
     this.flat.set(t.status === 'tagged' ? t.flatNo ?? '' : t.suggestedFlatNo ?? '');
     this.applyAll.set(true);
@@ -166,8 +180,12 @@ export class Txns {
   save(t: BankTxn) {
     const ids = [t.id, ...(this.applyAll() ? this.similar(t).map(x => x.id) : [])];
     this.store.tag(ids, this.ledger(), this.isFlatLedger() ? this.flat() : undefined);
+    this.store.setNarration(t.id, this.narr().trim());
     this.sel.set(null);
   }
+  matchInv(t: BankTxn) { return this.store.invoices().filter(i => i.status === 'pending' && i.amount === t.debit); }
+  payInvoice(id: string, t: BankTxn) { this.store.markInvoicePaid(id, t.date, t.reference.slice(0, 60), t.id); }
+  saveNarration(t: BankTxn) { this.store.setNarration(t.id, this.narr().trim()); this.sel.set(null); }
   clear(t: BankTxn) { this.store.untag(t.id); this.sel.set(null); }
   acceptAll() {
     const ids = this.confident().map(r => r.id);

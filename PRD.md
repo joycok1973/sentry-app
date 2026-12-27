@@ -182,7 +182,7 @@ Amounts are integers in paise. Every record has `id` (UUID), `rev`, `updatedAt`,
 |---|---|
 | openingBalances | ledgerId, flatNo?, debit, credit |
 | imports | id, fileName, fileHash, bankAccountId, periodFrom, periodTo, openingBal, closingBal, totalDr, totalCr, newCount, dupCount, by, at |
-| bankTxns | id, fp (fingerprint), importId, date, chqNo, narration, cod, debit, credit, balance, ledgerId, flatNo, flatMonths[], tagSource (auto/rule/manual), confidence, suggestedLedgerId, suggestedFlatNo, status (untagged/tagged/posted), linkedTxnId (bank charge pairing) |
+| bankTxns | id, fp (fingerprint), importId, date, chqNo, reference (bank narration, never edited), narration (user's own text, starts as a copy of reference), cod, debit, credit, balance, ledgerId, flatNo, flatMonths[], tagSource (auto/rule/manual), confidence, suggestedLedgerId, suggestedFlatNo, status (untagged/tagged/posted), linkedTxnId (bank charge pairing) |
 | manualTxns | id, date, narration, amount, type (income/expense), mode (cash/bank), ledgerId, flatNo?, cashLedgerId |
 | demands | id, flatNo, month (YYYY-MM), amount, ledgerId |
 | journals | id, date, refType (bank/manual/demand/fd/opening), refId, narration |
@@ -258,3 +258,12 @@ Login · Dashboard (bank balance, month income/expense, untagged count, overdue 
 - Trial Balance debits equal credits; Balance Sheet balances; flat outstanding ties to the receivable ledger.
 - A change on one device appears on another after login/sync; offline edits sync later without data loss; conflicts are surfaced, not overwritten.
 - App installs on Android Chrome and iOS Safari and passes Lighthouse PWA checks.
+
+
+## 16. Pending invoices (added)
+
+- Memo list only: expenses stay recorded when the bank payment is tagged (no accrual postings).
+- `master.json` -> `invoices[]`: id, vendor, date, reference (invoice no.), narration (period such as yearly/monthly goes here), amount (total only), status pending|paid, paidDate, paidNote, paidTxnId, attachments[] (name, path, type, size).
+- Attachments (PDF, scans, photos) are uploaded to the data repo under `attachments/inv-<id>/`; photos are shrunk to max 1600 px JPEG, PDFs up to 8 MB. Uploading needs a connection.
+- A bank debit with the same amount as a pending invoice shows a "Matches pending invoice" prompt with a Mark paid button. Home shows the pending total.
+- Also added: dated flat dues (`fy.flatDues[]`), ledger statements for every account and flat (`core/statement.ts`).

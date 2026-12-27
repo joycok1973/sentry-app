@@ -44,7 +44,7 @@ type Tab = 'tb' | 'pl' | 'bs' | 'fo';
           <div class="card"><table class="tbl">
             <thead><tr><th>Ledger</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
             <tbody>
-              @for (r of tb().rows; track r.ledger.id) { <tr><td>{{ r.ledger.name }}</td><td class="num">{{ r.dr ? fmt(r.dr) : '' }}</td><td class="num">{{ r.cr ? fmt(r.cr) : '' }}</td></tr> }
+              @for (r of tb().rows; track r.ledger.id) { <tr><td><a [routerLink]="['/statement']" [queryParams]="{ ledger: r.ledger.id }">{{ r.ledger.name }} ›</a></td><td class="num">{{ r.dr ? fmt(r.dr) : '' }}</td><td class="num">{{ r.cr ? fmt(r.cr) : '' }}</td></tr> }
               <tr class="tot"><td>Total</td><td class="num">{{ fmt(tb().totalDr) }}</td><td class="num">{{ fmt(tb().totalCr) }}</td></tr>
             </tbody></table>
             @if (tb().totalDr !== tb().totalCr) { <div class="banner err" style="margin-top:10px">Trial balance does not tally!</div> }

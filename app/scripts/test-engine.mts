@@ -3,6 +3,7 @@ import * as pdfjs from '../node_modules/pdfjs-dist/legacy/build/pdf.mjs';
 import { parseStatement } from '../src/app/core/statement-parser';
 import { newMaster, newFy } from '../src/app/core/seed';
 import { suggest, payerKeys } from '../src/app/core/tagging';
+import { buildStatement } from '../src/app/core/statement';
 import { buildLines, trialBalance, balanceSheet, incomeExpenditure, flatOutstanding } from '../src/app/core/ledger-engine';
 import { txnFingerprint } from '../src/app/core/utils';
 import { BankTxn } from '../src/app/core/models';
@@ -25,7 +26,7 @@ const master = newMaster('IOB', '224302000000016', 'IOBA0002243');
 for (const f of ['5A', '6', '11A', '11B']) master.flats.push({ id: 'flat-' + f, flatNo: f, ownerName: 'Owner ' + f, monthlyMaintenance: 375000, active: true, rev: 1, updatedAt: '', updatedBy: '' });
 const fy = newFy('2026-27');
 fy.openingBalances.push({ id: 'ob-BANK-', ledgerId: 'BANK', debit: st.openingBalance!, credit: 0, rev: 1, updatedAt: '', updatedBy: '' });
-fy.bankTxns = st.txns.map((t, i): BankTxn => ({ id: 't' + i, fp: txnFingerprint(t), importId: 'i', date: t.date, chqNo: t.chqNo, narration: t.narration, cod: t.cod, debit: t.debit, credit: t.credit, balance: t.balance, status: 'untagged', rev: 1, updatedAt: '', updatedBy: '' }));
+fy.bankTxns = st.txns.map((t, i): BankTxn => ({ id: 't' + i, fp: txnFingerprint(t), importId: 'i', date: t.date, chqNo: t.chqNo, reference: t.narration, narration: t.narration, cod: t.cod, debit: t.debit, credit: t.credit, balance: t.balance, status: 'untagged', rev: 1, updatedAt: '', updatedBy: '' }));
 
 let sugg = 0, flatHits = 0; const unsug: string[] = [];
 for (const t of fy.bankTxns) { const s = suggest(t, master, []); if (s) { sugg++; if (s.flatNo) flatHits++; } else unsug.push(t.narration.slice(0, 40)); }
@@ -54,3 +55,21 @@ const pl = incomeExpenditure(master, lines, '2026-04-01', '2026-04-30');
 console.log('income', pl.totalIncome / 100, 'expense', pl.totalExpense / 100, 'surplus', pl.surplus / 100);
 const fo = flatOutstanding(master, lines, '2026-04-30');
 console.log('flat outstanding', fo.map(f => `${f.flat.flatNo}:${f.outstanding / 100}`).join(' '));
+
+// dated flat dues + statements
+fy.flatDues.push({ id: 'fd1', flatNo: '5A', date: '2026-03-15', reference: 'BILL-77', narration: 'Arrears Jan-Mar 2026', amount: 1125000, rev: 1, updatedAt: '', updatedBy: '' });
+fy.flatDues.push({ id: 'fd2', flatNo: '11A', date: '2026-04-01', reference: 'ADV-1', narration: 'Advance paid', amount: -750000, rev: 1, updatedAt: '', updatedBy: '' });
+lines = buildLines(master, fy, '2026-04-01');
+tb = trialBalance(master, lines, '2027-03-31');
+assert(tb.totalDr === tb.totalCr, 'TB tallies with dated flat dues');
+const st5 = buildStatement(lines, 'MAINT_RECV', '2026-04-01', '2027-03-31', '5A');
+assert(st5.opening === 1125000, 'flat 5A statement brings forward arrears dated before the FY (' + st5.opening / 100 + ')');
+const fo2 = flatOutstanding(master, lines, '2027-03-31');
+assert(st5.closing === fo2.find(f => f.flat.flatNo === '5A')!.outstanding, 'flat statement closing equals flat outstanding report');
+const st11 = buildStatement(lines, 'MAINT_RECV', '2026-04-01', '2027-03-31', '11A');
+assert(st11.rows.some(r => r.reference === 'ADV-1' && r.cr === 750000), '11A advance appears as a credit row with its reference');
+const stBank = buildStatement(lines, 'BANK', '2026-04-01', '2027-03-31');
+assert(stBank.closing === st.closingBalance, 'bank ledger statement closing equals bank statement closing');
+assert(stBank.rows.find(r => r.ref === 'bank')!.reference.startsWith('NEFT-ICIC'), 'bank ledger rows carry the bank reference');
+const stMonth = buildStatement(lines, 'BANK', '2026-04-10', '2026-04-30');
+assert(stMonth.opening + stMonth.totalDr - stMonth.totalCr === stMonth.closing, 'period statement b/f + movement = closing');

@@ -8,37 +8,43 @@ export function buildLines(master: Master, fy: FyData, fyFrom: string): Line[] {
   const bank = master.bankAccounts.find(b => !b.deleted)?.ledgerId ?? SYS.BANK;
   const live = <T extends { deleted?: boolean }>(a: T[]) => a.filter(x => !x.deleted);
 
-  // opening balances (ledger-wise and flat-wise dues), with the difference parked in the General Fund
+  /** Two balanced lines for one event; each carries the other ledger as its contra. */
+  const post = (date: string, ref: Line['ref'], refId: string, reference: string, narration: string,
+    drLedger: string, drFlat: string | undefined, crLedger: string, crFlat: string | undefined, amount: number) => {
+    out.push({ date, ledgerId: drLedger, flatNo: drFlat, dr: amount, cr: 0, ref, refId, reference, narration, contraId: crLedger });
+    out.push({ date, ledgerId: crLedger, flatNo: crFlat, dr: 0, cr: amount, ref, refId, reference, narration, contraId: drLedger });
+  };
+
+  // opening balances (ledger-wise), with the difference parked in the General Fund
   let dr = 0, cr = 0;
   for (const o of live(fy.openingBalances)) {
-    out.push({ date: fyFrom, ledgerId: o.ledgerId, flatNo: o.flatNo, dr: o.debit, cr: o.credit, ref: 'opening', refId: o.id, narration: 'Opening balance' });
+    out.push({ date: fyFrom, ledgerId: o.ledgerId, flatNo: o.flatNo, dr: o.debit, cr: o.credit, ref: 'opening', refId: o.id, reference: '', narration: 'Opening balance' });
     dr += o.debit; cr += o.credit;
   }
   if (dr !== cr) {
-    out.push({ date: fyFrom, ledgerId: SYS.FUND, dr: dr < cr ? cr - dr : 0, cr: dr > cr ? dr - cr : 0, ref: 'opening', refId: 'balancing', narration: 'Opening balancing figure' });
+    out.push({ date: fyFrom, ledgerId: SYS.FUND, dr: dr < cr ? cr - dr : 0, cr: dr > cr ? dr - cr : 0, ref: 'opening', refId: 'balancing', reference: '', narration: 'Opening balancing figure' });
+  }
+
+  // dated flat dues (arrears / advances brought forward): positive = owed by the flat, negative = paid in advance
+  for (const d of live(fy.flatDues ?? [])) {
+    if (d.amount > 0) post(d.date, 'flatdue', d.id, d.reference, d.narration, SYS.RECV, d.flatNo, SYS.FUND, undefined, d.amount);
+    else if (d.amount < 0) post(d.date, 'flatdue', d.id, d.reference, d.narration, SYS.FUND, undefined, SYS.RECV, d.flatNo, -d.amount);
   }
 
   for (const t of live(fy.bankTxns)) {
     const l = t.status === 'tagged' && t.ledgerId ? t.ledgerId : SYS.SUSP;
     const flatNo = t.status === 'tagged' ? t.flatNo : undefined;
-    if (t.credit) {
-      out.push({ date: t.date, ledgerId: bank, dr: t.credit, cr: 0, ref: 'bank', refId: t.id, narration: t.narration });
-      out.push({ date: t.date, ledgerId: l, flatNo, dr: 0, cr: t.credit, ref: 'bank', refId: t.id, narration: t.narration });
-    }
-    if (t.debit) {
-      out.push({ date: t.date, ledgerId: l, flatNo, dr: t.debit, cr: 0, ref: 'bank', refId: t.id, narration: t.narration });
-      out.push({ date: t.date, ledgerId: bank, dr: 0, cr: t.debit, ref: 'bank', refId: t.id, narration: t.narration });
-    }
+    const ref = t.reference ?? t.narration, nar = t.narration || ref;
+    if (t.credit) post(t.date, 'bank', t.id, ref, nar, bank, undefined, l, flatNo, t.credit);
+    if (t.debit) post(t.date, 'bank', t.id, ref, nar, l, flatNo, bank, undefined, t.debit);
   }
   for (const m of live(fy.manualTxns)) {
     const pay = m.mode === 'cash' ? SYS.CASH : bank;
-    const inc = m.type === 'income';
-    out.push({ date: m.date, ledgerId: pay, dr: inc ? m.amount : 0, cr: inc ? 0 : m.amount, ref: 'manual', refId: m.id, narration: m.narration });
-    out.push({ date: m.date, ledgerId: m.ledgerId, flatNo: m.flatNo, dr: inc ? 0 : m.amount, cr: inc ? m.amount : 0, ref: 'manual', refId: m.id, narration: m.narration });
+    if (m.type === 'income') post(m.date, 'manual', m.id, '', m.narration, pay, undefined, m.ledgerId, m.flatNo, m.amount);
+    else post(m.date, 'manual', m.id, '', m.narration, m.ledgerId, m.flatNo, pay, undefined, m.amount);
   }
   for (const d of live(fy.demands)) {
-    out.push({ date: d.month + '-01', ledgerId: SYS.RECV, flatNo: d.flatNo, dr: d.amount, cr: 0, ref: 'demand', refId: d.id, narration: 'Maintenance ' + d.month });
-    out.push({ date: d.month + '-01', ledgerId: SYS.INC, dr: 0, cr: d.amount, ref: 'demand', refId: d.id, narration: 'Maintenance ' + d.month });
+    post(d.month + '-01', 'demand', d.id, '', 'Maintenance ' + d.month, SYS.RECV, d.flatNo, SYS.INC, undefined, d.amount);
   }
   return out;
 }
@@ -115,7 +121,7 @@ export function flatOutstanding(master: Master, lines: Line[], to: string): Flat
     let opening = 0, demanded = 0, received = 0;
     for (const l of lines) {
       if (l.ledgerId !== SYS.RECV || l.flatNo !== flat.flatNo || l.date > to) continue;
-      if (l.ref === 'opening') opening += l.dr - l.cr;
+      if (l.ref === 'opening' || l.ref === 'flatdue') opening += l.dr - l.cr;
       else if (l.ref === 'demand') demanded += l.dr - l.cr;
       else received += l.cr - l.dr;
     }

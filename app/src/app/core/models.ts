@@ -18,10 +18,19 @@ export interface Fd extends Rec {
 }
 export interface BankAccount extends Rec { name: string; bankName: string; accountNo: string; ifsc: string; ledgerId: string; }
 
+export interface Attachment { name: string; path: string; type: string; size: number; }
+/** A vendor bill waiting for payment. A memo list only: it does not post to the books (expenses are booked when paid). */
+export interface Invoice extends Rec {
+  vendor: string; date: string; reference: string; narration: string; amount: number;
+  status: 'pending' | 'paid'; paidDate?: string; paidNote?: string; paidTxnId?: string;
+  attachments: Attachment[];
+}
+
 export interface Master {
   schema: 1;
   ledgers: Ledger[]; flats: Flat[]; payerMap: PayerMap[]; rules: Rule[]; fds: Fd[]; bankAccounts: BankAccount[];
   settings: Record<string, string | number>;
+  invoices?: Invoice[];
 }
 
 export interface OpeningBal extends Rec { ledgerId: string; flatNo?: string; debit: number; credit: number; }
@@ -31,7 +40,9 @@ export interface ImportRec extends Rec {
   newCount: number; dupCount: number; skippedCount: number; by: string; at: string;
 }
 export interface BankTxn extends Rec {
-  fp: string; importId: string; date: string; chqNo: string; narration: string; cod: string;
+  fp: string; importId: string; date: string; chqNo: string; cod: string;
+  reference: string;   // narration exactly as printed on the bank statement (never edited)
+  narration: string;   // user's own description; starts as a copy of the reference
   debit: number; credit: number; balance: number;
   ledgerId?: string; flatNo?: string; tagSource?: 'auto' | 'rule' | 'manual';
   suggestedLedgerId?: string; suggestedFlatNo?: string; confidence?: number; reason?: string;
@@ -43,12 +54,16 @@ export interface ManualTxn extends Rec {
 }
 export interface Demand extends Rec { flatNo: string; month: string; amount: number; }
 
+/** Flat arrears (positive) or advance (negative) brought forward, dated, so a flat ledger can be printed. */
+export interface FlatDue extends Rec { flatNo: string; date: string; reference: string; narration: string; amount: number; }
+
 export interface FyData {
   schema: 1; fy: string;
-  openingBalances: OpeningBal[]; imports: ImportRec[]; bankTxns: BankTxn[]; manualTxns: ManualTxn[]; demands: Demand[];
+  openingBalances: OpeningBal[]; imports: ImportRec[]; bankTxns: BankTxn[]; manualTxns: ManualTxn[]; demands: Demand[]; flatDues: FlatDue[];
 }
 
 export interface Line {
   date: string; ledgerId: string; flatNo?: string; dr: number; cr: number;
-  ref: 'opening' | 'bank' | 'manual' | 'demand'; refId: string; narration: string;
+  ref: 'opening' | 'flatdue' | 'bank' | 'manual' | 'demand'; refId: string;
+  reference?: string; narration: string; contraId?: string;
 }

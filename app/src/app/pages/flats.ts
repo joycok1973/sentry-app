@@ -43,7 +43,7 @@ import { money, paiseToRupees, rupeesToPaise, todayIso } from '../core/utils';
         <label class="f">Owner name<input [ngModel]="owner()" (ngModelChange)="owner.set($event)"></label>
         <label class="f">Tenant name (optional)<input [ngModel]="tenant()" (ngModelChange)="tenant.set($event)"></label>
         <label class="f">Monthly maintenance (₹)<input type="number" inputmode="decimal" [ngModel]="monthly()" (ngModelChange)="monthly.set($event)"></label>
-        <label class="f">Opening dues at start of FY (₹, negative = advance)<input type="number" inputmode="decimal" [ngModel]="due()" (ngModelChange)="due.set($event)"></label>
+        <p class="muted" style="margin-top:0">Arrears and advances brought forward are entered date-wise on the flat's statement.</p>
         @if (err()) { <div class="banner err">{{ err() }}</div> }
         <button class="btn block" (click)="save()">Save</button>
       </app-sheet>
@@ -54,7 +54,7 @@ export class Flats {
   store = inject(Store);
   fmt = money;
   msg = signal(''); err = signal(''); form = signal<Flat | { id: '' } | null>(null);
-  no = signal(''); owner = signal(''); tenant = signal(''); monthly = signal<number>(3750); due = signal<number>(0);
+  no = signal(''); owner = signal(''); tenant = signal(''); monthly = signal<number>(3750);
 
   rows = computed(() => flatOutstanding(this.store.master()!, this.store.lines(), this.store.range().to));
   total = computed(() => this.rows().filter(r => r.outstanding > 0).reduce((s, r) => s + r.outstanding, 0));
@@ -65,8 +65,6 @@ export class Flats {
     this.form.set(f ?? { id: '' });
     this.no.set(f?.flatNo ?? ''); this.owner.set(f?.ownerName ?? ''); this.tenant.set(f?.tenantName ?? '');
     this.monthly.set(paiseToRupees(f?.monthlyMaintenance ?? rupeesToPaise(this.store.cfg().defaultMaintenance)));
-    const ob = f ? this.store.openingOf('MAINT_RECV', f.flatNo) : undefined;
-    this.due.set(paiseToRupees((ob?.debit ?? 0) - (ob?.credit ?? 0)));
   }
   save() {
     const no = this.no().trim().toUpperCase();
@@ -79,8 +77,6 @@ export class Flats {
       monthlyMaintenance: rupeesToPaise(this.monthly() ?? 0), active: true, rev: existing?.rev ?? 0, updatedAt: '', updatedBy: '',
     };
     this.store.saveFlat(rec);
-    const d = rupeesToPaise(this.due() ?? 0);
-    this.store.setOpening('MAINT_RECV', no, d > 0 ? d : 0, d < 0 ? -d : 0);
     this.form.set(null);
   }
   genDemand() {

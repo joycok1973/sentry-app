@@ -60,10 +60,10 @@ export function newMaster(bankName: string, accountNo: string, ifsc: string, fla
     ledgers: structuredClone(STARTER_LEDGERS),
     flats, payerMap: [], rules: structuredClone(STARTER_RULES), fds: [],
     bankAccounts: [{ id: 'bank1', name: bankName || 'Bank', bankName, accountNo, ifsc, ledgerId: 'BANK', ...stamp }],
-    settings: {},
+    settings: {}, invoices: [],
   };
 }
 
 export const newFy = (fy: string) => ({
-  schema: 1 as const, fy, openingBalances: [], imports: [], bankTxns: [], manualTxns: [], demands: [],
+  schema: 1 as const, fy, openingBalances: [], imports: [], bankTxns: [], manualTxns: [], demands: [], flatDues: [],
 });

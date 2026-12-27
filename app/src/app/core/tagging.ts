@@ -5,9 +5,14 @@ export interface Suggestion { ledgerId: string; flatNo?: string; confidence: num
 const clean = (s: string) => s.toUpperCase().replace(/\s+/g, ' ').trim();
 
 /** Payer keys from specific to generic. Prefixed with direction so a refund is not confused with a payment. */
-export function payerKeys(t: Pick<BankTxn, 'narration' | 'credit' | 'debit'>): string[] {
+/** The bank's own text. Older records only have `narration`. */
+const refOf = (t: { reference?: string; narration: string }) => t.reference ?? t.narration;
+/** Bank text plus anything the user typed on top of it, for keyword and flat matching. */
+const textOf = (t: { reference?: string; narration: string }) => (t.narration && t.narration !== refOf(t) ? `${refOf(t)} ${t.narration}` : refOf(t));
+
+export function payerKeys(t: Pick<BankTxn, 'reference' | 'narration' | 'credit' | 'debit'>): string[] {
   const dir = t.credit ? 'CR' : 'DR';
-  const n = clean(t.narration);
+  const n = clean(refOf(t));
   const keys: string[] = [];
   let m: RegExpExecArray | null;
   if (n.startsWith('UPI/')) {
@@ -57,7 +62,7 @@ function jaccard(a: Set<string>, b: Set<string>) {
 
 export function suggest(t: BankTxn, master: Master, history: BankTxn[]): Suggestion | undefined {
   const flatList = master.flats.filter(f => !f.deleted).map(f => f.flatNo);
-  const flatIn = flatFromNarration(t.narration, flatList);
+  const flatIn = flatFromNarration(textOf(t), flatList);
   const isFlatLedger = (id: string) => !!master.ledgers.find(l => l.id === id)?.isFlatLedger;
   const dir = t.credit ? 'cr' : 'dr';
 
@@ -73,7 +78,7 @@ export function suggest(t: BankTxn, master: Master, history: BankTxn[]): Suggest
   const rules = master.rules.filter(r => !r.deleted && (r.direction === 'any' || r.direction === dir)).sort((a, b) => a.priority - b.priority);
   for (const r of rules) {
     let hit = false;
-    try { hit = new RegExp(r.pattern, 'i').test(t.narration); } catch { /* bad regex */ }
+    try { hit = new RegExp(r.pattern, 'i').test(textOf(t)); } catch { /* bad regex */ }
     if (hit) {
       const flatNo = isFlatLedger(r.ledgerId) ? (flatIn ?? r.flatNo) : undefined;
       return { ledgerId: r.ledgerId, flatNo, confidence: flatNo || !isFlatLedger(r.ledgerId) ? 0.8 : 0.6, reason: 'Keyword rule' };
@@ -82,11 +87,11 @@ export function suggest(t: BankTxn, master: Master, history: BankTxn[]): Suggest
   // 3. flat number found in narration on a receipt
   if (flatIn && t.credit) return { ledgerId: 'MAINT_RECV', flatNo: flatIn, confidence: 0.8, reason: `Flat ${flatIn} in narration` };
   // 4. similar earlier narration
-  const mine = tokens(t.narration);
+  const mine = tokens(refOf(t));
   let best: BankTxn | undefined, bs = 0;
   for (const h of history) {
     if (h.status !== 'tagged' || !h.ledgerId || (!!h.credit !== !!t.credit)) continue;
-    const s = jaccard(mine, tokens(h.narration));
+    const s = jaccard(mine, tokens(refOf(h)));
     if (s > bs) { bs = s; best = h; }
   }
   if (best && bs >= 0.5) return { ledgerId: best.ledgerId!, flatNo: best.flatNo, confidence: 0.55, reason: 'Similar to an earlier entry' };
@@ -99,7 +104,7 @@ export function suggest(t: BankTxn, master: Master, history: BankTxn[]): Suggest
 }
 
 /** Short readable title for a bank line: the payer's name for UPI/IMPS/NEFT, otherwise the narration. */
-export function payerLabel(t: Pick<BankTxn, 'narration' | 'credit' | 'debit'>): string {
+export function payerLabel(t: Pick<BankTxn, 'reference' | 'narration' | 'credit' | 'debit'>): string {
   const m = /^(?:CR|DR)\|(UPI|IMPS|NEFT|RTGS):(.+?)(?::\d{4})?$/.exec(payerKeys(t)[0] ?? '');
-  return m ? `${m[2]} · ${m[1]}` : t.narration;
+  return m ? `${m[2]} · ${m[1]}` : refOf(t);
 }

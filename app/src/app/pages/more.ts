@@ -17,6 +17,8 @@ import { APP_BUILT, APP_VERSION } from '../version';
 
       <div class="list">
         <a class="item" routerLink="/flats"><div class="main"><div class="t">Flats &amp; outstanding</div><div class="s">Owners, maintenance, dues</div></div>›</a>
+        <a class="item" routerLink="/invoices"><div class="main"><div class="t">Pending invoices</div><div class="s">Bills to pay, with scans / PDFs</div></div>›</a>
+        <a class="item" routerLink="/statement"><div class="main"><div class="t">Account statements</div><div class="s">Ledger of any account or flat</div></div>›</a>
         <a class="item" routerLink="/ledgers"><div class="main"><div class="t">Account heads (ledgers)</div><div class="s">Chart of accounts</div></div>›</a>
         <a class="item" routerLink="/opening"><div class="main"><div class="t">Opening balances</div><div class="s">Bank, cash, FDs, funds</div></div>›</a>
         <a class="item" routerLink="/fds"><div class="main"><div class="t">Fixed deposits</div><div class="s">FD register</div></div>›</a>
