@@ -1,6 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { flatOutstanding } from '../core/ledger-engine';
@@ -9,16 +8,12 @@ import { money, paiseToRupees, rupeesToPaise, todayIso } from '../core/utils';
 
 @Component({
   selector: 'app-flats',
-  imports: [AppBar, Sheet, FormsModule, RouterLink],
+  imports: [AppBar, Sheet, FormsModule],
   template: `
     <app-bar title="Flats" [back]="true">
       @if (store.canEdit()) { <button class="icon-btn" (click)="edit(null)" aria-label="Add flat">＋</button> }
     </app-bar>
     <div class="page">
-      <div class="grid2" style="margin-bottom:12px">
-        <div class="stat"><div class="k">Total outstanding</div><div class="v out">{{ fmt(total()) }}</div></div>
-        <div class="stat"><div class="k">Flats with dues</div><div class="v">{{ owing() }} / {{ rows().length }}</div></div>
-      </div>
       @if (store.canEdit() && rows().length) {
         <button class="btn ghost block" style="margin-bottom:12px" (click)="genDemand()">Generate maintenance demand up to this month</button>
       }
@@ -26,12 +21,11 @@ import { money, paiseToRupees, rupeesToPaise, todayIso } from '../core/utils';
       @if (!rows().length) { <div class="empty">No flats yet. Tap ＋ to add one.</div> }
       <div class="list only-m">
         @for (r of rows(); track r.flat.id) {
-          <a class="item" [routerLink]="['/flats', r.flat.flatNo]">
+          <div class="item" (click)="store.canEdit() && edit(r.flat)">
             <div class="main"><div class="t">Flat {{ r.flat.flatNo }} @if (r.flat.ownerName) { <span class="muted">· {{ r.flat.ownerName }}</span> }</div>
-              <div class="s">Demand {{ fmt(r.demanded + r.opening) }} · Paid {{ fmt(r.received) }}</div></div>
-            @if (store.canEdit()) { <button class="icon-btn" aria-label="Edit flat" (click)="$event.preventDefault(); $event.stopPropagation(); edit(r.flat)">✎</button> }
-            <div class="amt" [class.out]="r.outstanding>0" [class.in]="r.outstanding<0">{{ r.outstanding<0 ? 'Adv ' + fmt(-r.outstanding) : fmt(r.outstanding) }}</div>
-          </a>
+              <div class="s">@if (r.flat.tenantName) { Tenant {{ r.flat.tenantName }} · }Monthly {{ fmt(r.flat.monthlyMaintenance) }}</div></div>
+            @if (store.canEdit()) { <button class="icon-btn" aria-label="Edit flat" (click)="$event.stopPropagation(); edit(r.flat)">✎</button> }
+          </div>
         }
       </div>
     </div>
@@ -39,19 +33,16 @@ import { money, paiseToRupees, rupeesToPaise, todayIso } from '../core/utils';
     @if (rows().length) {
       <div class="only-d page" style="padding-top:0;overflow-x:auto">
         <table class="tbl">
-          <thead><tr><th>Flat</th><th>Owner</th><th>Tenant</th><th class="num">Monthly</th><th class="num">Demand</th><th class="num">Paid</th><th class="num">Outstanding</th><th></th></tr></thead>
+          <thead><tr><th>Flat</th><th>Owner</th><th>Tenant</th><th class="num">Monthly</th><th></th></tr></thead>
           <tbody>
             @for (r of rows(); track r.flat.id) {
-              <tr class="click" [routerLink]="['/flats', r.flat.flatNo]">
+              <tr class="click" (click)="store.canEdit() && edit(r.flat)">
                 <td><b>{{ r.flat.flatNo }}</b></td><td>{{ r.flat.ownerName }}</td><td class="dim">{{ r.flat.tenantName }}</td>
                 <td class="num">{{ fmt(r.flat.monthlyMaintenance) }}</td>
-                <td class="num">{{ fmt(r.demanded + r.opening) }}</td><td class="num">{{ fmt(r.received) }}</td>
-                <td class="num" [class.out]="r.outstanding>0" [class.in]="r.outstanding<0"><b>{{ r.outstanding<0 ? 'Adv ' + fmt(-r.outstanding) : fmt(r.outstanding) }}</b></td>
                 <td>@if (store.canEdit()) { <button class="icon-btn" aria-label="Edit flat" (click)="$event.stopPropagation(); edit(r.flat)">✎</button> }</td>
               </tr>
             }
           </tbody>
-          <tfoot><tr style="background:var(--bg)"><td colspan="6"><b>Total outstanding</b></td><td class="num"><b>{{ fmt(total()) }}</b></td><td></td></tr></tfoot>
         </table>
       </div>
     }
