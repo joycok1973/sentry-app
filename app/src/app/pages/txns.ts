@@ -81,6 +81,20 @@ interface Row {
         <h2 style="font-size:15px;word-break:break-all;margin-bottom:6px">{{ t.reference }}</h2>
         <p class="muted" style="margin:2px 0 12px">{{ dd(t.date) }}@if (t.chqNo) { · Chq {{ t.chqNo }} } · {{ t.cod }} ·
           <b [class.in]="t.credit>0" [class.out]="t.debit>0">{{ t.credit ? '+' + fmt(t.credit) : '−' + fmt(t.debit) }}</b></p>
+        @let past = history(t);
+        <div style="margin-bottom:12px;font-size:13px">
+          <div class="muted">Earlier entries from this payer ({{ past.length }}, {{ store.fyLabel() }})</div>
+          <div style="max-height:140px;overflow:auto">
+            @for (p of past; track p.id) {
+              <div style="display:flex;gap:8px;padding:4px 0;border-bottom:1px solid var(--bg)">
+                <span style="white-space:nowrap">{{ dd(p.date) }}</span>
+                <span style="flex:1">@if (p.splits?.length) { Flats {{ splitFlats(p) }} } @else if (p.flatNo) { Flat <b>{{ p.flatNo }}</b> } @else { {{ store.ledgerName(p.ledgerId) }} }</span>
+                <span style="white-space:nowrap">{{ p.credit ? '+' + fmt(p.credit) : '−' + fmt(p.debit) }}</span>
+              </div>
+            } @empty { <div>None found.</div> }
+          </div>
+          @if (remembered(t); as m) { <div class="muted" style="margin-top:4px">Last saved for this payer: {{ m.flatNo ? 'Flat ' + m.flatNo : store.ledgerName(m.ledgerId) }}</div> }
+        </div>
         @if (t.status==='untagged' && t.suggestedLedgerId && store.canEdit() && !(store.ledgerMap().get(t.suggestedLedgerId)?.isFlatLedger && !t.suggestedFlatNo)) {
           <div class="banner ok">
             Suggested: <b>{{ store.ledgerName(t.suggestedLedgerId) }}</b>@if (t.suggestedFlatNo) { · Flat <b>{{ t.suggestedFlatNo }}</b> }
@@ -218,6 +232,19 @@ export class Txns {
     const k = payerKeys(t)[0];
     return k ? this.store.fy()!.bankTxns.filter(x => !x.deleted && x.status === 'untagged' && x.id !== t.id && payerKeys(x)[0] === k) : [];
   }
+
+  /** Other tagged bank entries from the same payer, newest first. */
+  history(t: BankTxn) {
+    const keys = new Set(payerKeys(t));
+    return this.store.fy()!.bankTxns.filter(x => !x.deleted && x.id !== t.id && x.status === 'tagged' && payerKeys(x).some(k => keys.has(k)))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }
+  /** What was last chosen by hand for this payer; kept with the books, so it also covers earlier years. */
+  remembered(t: BankTxn) {
+    for (const k of payerKeys(t)) { const p = this.store.master()!.payerMap.find(x => !x.deleted && x.payerKey === k); if (p) return p; }
+    return undefined;
+  }
+  splitFlats(t: BankTxn) { return t.splits!.map(s => s.flatNo).join(' + '); }
 
   open(r: Row) {
     if (r.kind === 'manual') { this.router.navigate(['/entry'], { queryParams: { id: r.id } }); return; }
