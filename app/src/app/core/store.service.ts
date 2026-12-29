@@ -53,7 +53,8 @@ export class Store {
   private dirty: Record<Target, boolean> = { master: false, fy: false };
   private msgs: string[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private flushing = false;
+  private flushing: Promise<void> | undefined;
+  private edits: Record<Target, number> = { master: 0, fy: 0 };   // bumped on every local change
   private pinSealed: SealedToken | undefined;
 
   constructor() {
@@ -389,7 +390,7 @@ export class Store {
 
   // ---------- sync ----------
   private markDirty(t: Target, msg: string) {
-    this.dirty[t] = true; this.msgs.push(msg);
+    this.dirty[t] = true; this.edits[t]++; this.msgs.push(msg);
     this.setSync('pending', '');
     this.persist();
     clearTimeout(this.timer);
@@ -403,10 +404,17 @@ export class Store {
     if (this.fy()) await kvSet(`cache:${repo}:fy:${this.fyLabel()}`, { data: this.fy(), sha: this.shas.fy, dirty: this.dirty.fy });
   }
 
-  async flush() {
-    if (this.flushing || !this.canEdit() || !this.ready() || !(this.dirty.master || this.dirty.fy)) return;
-    this.flushing = true; clearTimeout(this.timer);
+  /** Uploads unsaved changes. A call made while an upload is running waits for that upload. */
+  flush(): Promise<void> {
+    if (this.flushing) return this.flushing;
+    if (!this.canEdit() || !this.ready() || !(this.dirty.master || this.dirty.fy)) return Promise.resolve();
+    return this.flushing = this.upload().finally(() => { this.flushing = undefined; });
+  }
+
+  private async upload() {
+    clearTimeout(this.timer);
     this.setSync('saving', '');
+    const sent = this.msgs.length;
     const message = [...new Set(this.msgs)].slice(-3).join('; ') || 'Update';
     try {
       for (const t of ['master', 'fy'] as Target[]) {
@@ -414,28 +422,35 @@ export class Store {
         const path = t === 'master' ? 'master.json' : `fy-${this.fyLabel()}.json`;
         for (let attempt = 0; ; attempt++) {
           const data = t === 'master' ? this.master()! : this.fy()!;
+          const edit = this.edits[t];
           try {
             this.shas[t] = await this.gh.putFile(path, JSON.stringify(data, null, 1), this.shas[t], `${message} [${this.user()}]`);
-            this.dirty[t] = false; break;
+            if (this.edits[t] === edit) this.dirty[t] = false;   // else changed during the upload: still unsaved
+            break;
           } catch (e) {
             if (!(e instanceof ConflictError) || attempt > 3) throw e;
             const r = await this.gh.getFile(path);   // someone else pushed first: merge by record id and retry
             if (r) {
-              const merged = mergeDoc(data, JSON.parse(r.text));
+              const latest = t === 'master' ? this.master()! : this.fy()!;   // may have been edited while we were waiting
+              const merged = mergeDoc(latest, JSON.parse(r.text));
               this.shas[t] = r.sha;
               if (t === 'master') this.master.set(merged as Master); else this.fy.set(merged as FyData);
             } else this.shas[t] = undefined;
           }
         }
       }
-      this.msgs = [];
+      this.msgs.splice(0, sent);
       await this.persist();
-      this.setSync('synced', '');
+      if (this.dirty.master || this.dirty.fy) {   // edited during the upload: save again shortly
+        this.setSync('pending', '');
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => this.flush(), 1500);
+      } else this.setSync('synced', '');
     } catch (e) {
       await this.persist();
       if (e instanceof NetworkError) this.setSync('offline', 'Offline - changes will sync later');
       else this.setSync('error', e instanceof Error ? e.message : 'Sync failed');
-    } finally { this.flushing = false; }
+    }
   }
 
   async syncNow() {

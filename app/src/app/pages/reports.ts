@@ -41,6 +41,9 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
         <select class="in" style="flex:1" [ngModel]="upto()" (ngModelChange)="upto.set($event)">
           @for (m of store.months(); track m) { <option [value]="m">{{ tab()==='pl' ? 'To' : 'As at' }} {{ mn(m) }}</option> }
         </select>
+        @if (tab()==='fo') {
+          <label style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" [ngModel]="pendingOnly()" (ngModelChange)="pendingOnly.set($event)"> Pending only</label>
+        }
       </div>
       <p class="muted" style="margin:0 0 8px">{{ store.cfg().appTitle }} · {{ store.fyLabel() }}</p>
 
@@ -89,14 +92,14 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
           <div class="card"><table class="tbl">
             <thead><tr><th>Flat</th><th class="hide-m">Owner</th><th class="num">Billed</th><th class="num">Paid</th><th class="num">Due</th></tr></thead>
             <tbody>
-              @for (r of fo(); track r.flat.id) {
+              @for (r of foRows(); track r.flat.id) {
                 <tr [class.sel]="picked()==='fo'+r.flat.flatNo" (click)="picked.set('fo'+r.flat.flatNo)"><td class="acct" title="Open flat ledger" (click)="$event.stopPropagation(); picked.set('fo'+r.flat.flatNo); drillFlat(r.flat.flatNo)"><b>{{ r.flat.flatNo }}</b> ›<br><span class="muted only-m" style="display:inline">{{ r.flat.ownerName || 'no owner name' }}</span></td>
                   <td class="hide-m">{{ r.flat.ownerName || '—' }}</td>
-                  <td class="num">{{ f0(r.opening + r.demanded) }}</td><td class="num">{{ f0(r.received) }}</td>
+                  <td class="num">{{ f0(r.opening + r.advanceIn + r.demanded) }}</td><td class="num">{{ f0(r.received + r.advanceIn) }}</td>
                   <td class="num" [class.out]="r.outstanding>0"><b>{{ r.outstanding<0 ? 'Adv ' + f0(-r.outstanding) : f0(r.outstanding) }}</b>@if (r.outstanding>0) { <br><span class="muted">{{ r.monthsDue.toFixed(1) }} mo</span> }</td></tr>
-              }
-              <tr class="tot"><td>Total</td><td class="hide-m"></td><td class="num">{{ f0(foTotal('opening') + foTotal('demanded')) }}</td>
-                <td class="num">{{ f0(foTotal('received')) }}</td><td class="num">{{ f0(foTotal('outstanding')) }}</td></tr>
+              } @empty { <tr><td colspan="5" class="muted">No pending dues.</td></tr> }
+              <tr class="tot"><td>Total</td><td class="hide-m"></td><td class="num">{{ f0(foTotal('opening') + foTotal('advanceIn') + foTotal('demanded')) }}</td>
+                <td class="num">{{ f0(foTotal('received') + foTotal('advanceIn')) }}</td><td class="num">{{ f0(foTotal('outstanding')) }}</td></tr>
             </tbody></table>
           </div>
         }
@@ -140,8 +143,10 @@ export class Reports {
   pl = computed(() => incomeExpenditure(this.store.master()!, this.store.lines(), this.from(), this.to()));
   bs = computed(() => balanceSheet(this.store.master()!, this.store.lines(), this.store.range().from, this.to()));
   fo = computed(() => flatOutstanding(this.store.master()!, this.store.lines(), this.to()));
+  pendingOnly = signal(false);
+  foRows = computed(() => this.pendingOnly() ? this.fo().filter(r => r.outstanding > 0) : this.fo());
   suspense = computed(() => this.tb().rows.find(r => r.ledger.id === 'SUSPENSE')?.dr ?? 0);
-  foTotal = (k: 'opening' | 'demanded' | 'received' | 'outstanding') => this.fo().reduce((s, r) => s + r[k], 0);
+  foTotal = (k: 'opening' | 'demanded' | 'received' | 'outstanding' | 'advanceIn') => this.foRows().reduce((s, r) => s + r[k], 0);
 
   print() { window.print(); }
   csv() {
@@ -155,6 +160,6 @@ export class Reports {
       ...this.bs().liabilities.flatMap(g => g.rows.map(r => ['Liabilities', r.ledger.name, f(r.amount)])), ['Liabilities', 'Surplus for the year', f(this.bs().surplus)],
       ...this.bs().assets.flatMap(g => g.rows.map(r => ['Assets', r.ledger.name, f(r.amount)]))]);
     if (t === 'fo') downloadCsv(name, [['Flat', 'Owner', 'Opening', 'Demand', 'Paid', 'Outstanding'],
-      ...this.fo().map(r => [r.flat.flatNo, r.flat.ownerName, f(r.opening), f(r.demanded), f(r.received), f(r.outstanding)])]);
+      ...this.foRows().map(r => [r.flat.flatNo, r.flat.ownerName, f(r.opening + r.advanceIn), f(r.demanded), f(r.received + r.advanceIn), f(r.outstanding)])]);
   }
 }

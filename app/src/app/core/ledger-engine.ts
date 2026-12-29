@@ -119,20 +119,20 @@ export function balanceSheet(master: Master, lines: Line[], fyFrom: string, to: 
   return { assets, liabilities, totalAssets: ta, totalLiabilities: tl, surplus: p.surplus };
 }
 
-export interface FlatOutstanding { flat: Flat; opening: number; demanded: number; received: number; outstanding: number; monthsDue: number; }
+export interface FlatOutstanding { flat: Flat; opening: number; demanded: number; received: number; outstanding: number; monthsDue: number; advanceIn: number; }
 
 export function flatOutstanding(master: Master, lines: Line[], to: string): FlatOutstanding[] {
   const out: FlatOutstanding[] = [];
   for (const flat of master.flats.filter(f => !f.deleted && f.active)) {
-    let opening = 0, demanded = 0, received = 0;
+    let opening = 0, demanded = 0, received = 0, advanceIn = 0;
     for (const l of lines) {
       if (l.ledgerId !== SYS.RECV || l.flatNo !== flat.flatNo || l.date > to) continue;
-      if (l.ref === 'opening' || l.ref === 'flatdue') opening += l.dr - l.cr;
+      if (l.ref === 'opening' || l.ref === 'flatdue') { opening += l.dr - l.cr; advanceIn += Math.max(0, l.cr - l.dr); }
       else if (l.ref === 'demand') demanded += l.dr - l.cr;
       else received += l.cr - l.dr;
     }
     const outstanding = opening + demanded - received;
-    out.push({ flat, opening, demanded, received, outstanding, monthsDue: flat.monthlyMaintenance ? outstanding / flat.monthlyMaintenance : 0 });
+    out.push({ flat, opening, demanded, received, outstanding, monthsDue: flat.monthlyMaintenance ? outstanding / flat.monthlyMaintenance : 0, advanceIn });
   }
   return out.sort((a, b) => a.flat.flatNo.localeCompare(b.flat.flatNo, undefined, { numeric: true }));
 }
