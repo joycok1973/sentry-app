@@ -77,24 +77,26 @@ interface Row {
 
     @if (sel(); as t) {
       <app-sheet (closed)="sel.set(null)">
+        <div style="margin-bottom:12px;font-size:13px">
+          <input class="in" style="width:100%" placeholder="Search other entries: name, reference or flat" [ngModel]="find()" (ngModelChange)="find.set($event)">
+          @let past = found(t);
+          @if (find().trim().length > 1) { <div class="muted" style="margin-top:6px">{{ past.length }} found in {{ store.fyLabel() }}</div> }
+          <div style="max-height:180px;overflow:auto">
+            @for (p of past; track p.id) {
+              <div style="display:flex;gap:8px;padding:4px 0;border-bottom:1px solid var(--bg)">
+                <span style="white-space:nowrap">{{ dd(p.date) }}</span>
+                <span style="flex:1;min-width:0;word-break:break-all">{{ p.reference }}<br>@if (p.splits?.length) { Flats {{ splitFlats(p) }} } @else if (p.flatNo) { Flat <b>{{ p.flatNo }}</b> } @else if (p.ledgerId) { {{ store.ledgerName(p.ledgerId) }} } @else { <span class="out">Untagged</span> }</span>
+                <span style="white-space:nowrap">{{ p.credit ? '+' + fmt(p.credit) : '−' + fmt(p.debit) }}</span>
+              </div>
+            }
+          </div>
+          @if (remembered(t); as m) { <div class="muted" style="margin-top:4px">Last saved for this payer: {{ m.flatNo ? 'Flat ' + m.flatNo : store.ledgerName(m.ledgerId) }}</div> }
+        </div>
+        <hr style="border:0;border-top:2px solid #cbd5d1;margin:0 0 12px">
         <div class="muted" style="font-size:12px">Reference (bank)</div>
         <h2 style="font-size:15px;word-break:break-all;margin-bottom:6px">{{ t.reference }}</h2>
         <p class="muted" style="margin:2px 0 12px">{{ dd(t.date) }}@if (t.chqNo) { · Chq {{ t.chqNo }} } · {{ t.cod }} ·
           <b [class.in]="t.credit>0" [class.out]="t.debit>0">{{ t.credit ? '+' + fmt(t.credit) : '−' + fmt(t.debit) }}</b></p>
-        @let past = history(t);
-        <div style="margin-bottom:12px;font-size:13px">
-          <div class="muted">Earlier entries from this payer ({{ past.length }}, {{ store.fyLabel() }})</div>
-          <div style="max-height:140px;overflow:auto">
-            @for (p of past; track p.id) {
-              <div style="display:flex;gap:8px;padding:4px 0;border-bottom:1px solid var(--bg)">
-                <span style="white-space:nowrap">{{ dd(p.date) }}</span>
-                <span style="flex:1">@if (p.splits?.length) { Flats {{ splitFlats(p) }} } @else if (p.flatNo) { Flat <b>{{ p.flatNo }}</b> } @else { {{ store.ledgerName(p.ledgerId) }} }</span>
-                <span style="white-space:nowrap">{{ p.credit ? '+' + fmt(p.credit) : '−' + fmt(p.debit) }}</span>
-              </div>
-            } @empty { <div>None found.</div> }
-          </div>
-          @if (remembered(t); as m) { <div class="muted" style="margin-top:4px">Last saved for this payer: {{ m.flatNo ? 'Flat ' + m.flatNo : store.ledgerName(m.ledgerId) }}</div> }
-        </div>
         @if (t.status==='untagged' && t.suggestedLedgerId && store.canEdit() && !(store.ledgerMap().get(t.suggestedLedgerId)?.isFlatLedger && !t.suggestedFlatNo)) {
           <div class="banner ok">
             Suggested: <b>{{ store.ledgerName(t.suggestedLedgerId) }}</b>@if (t.suggestedFlatNo) { · Flat <b>{{ t.suggestedFlatNo }}</b> }
@@ -177,7 +179,7 @@ export class Txns {
   filter = signal('all'); q = signal(''); month = signal('');
   picked = signal('');   // row highlighted in the table
   splitMode = signal(false); splits = signal<{ flatNo: string; amount: number | null }[]>([]);
-  sel = signal<BankTxn | null>(null); narr = signal(''); ledger = signal(''); flat = signal(''); applyAll = signal(true);
+  sel = signal<BankTxn | null>(null); narr = signal(''); find = signal(''); ledger = signal(''); flat = signal(''); applyAll = signal(true);
   fmt = money; dd = dispDate; mn = monthName; abs = Math.abs;
 
   constructor() {
@@ -233,10 +235,12 @@ export class Txns {
     return k ? this.store.fy()!.bankTxns.filter(x => !x.deleted && x.status === 'untagged' && x.id !== t.id && payerKeys(x)[0] === k) : [];
   }
 
-  /** Other tagged bank entries from the same payer, newest first. */
-  history(t: BankTxn) {
-    const keys = new Set(payerKeys(t));
-    return this.store.fy()!.bankTxns.filter(x => !x.deleted && x.id !== t.id && x.status === 'tagged' && payerKeys(x).some(k => keys.has(k)))
+  /** Other bank entries matching the popup's search box, newest first. */
+  found(t: BankTxn) {
+    const q = this.find().trim().toLowerCase();
+    if (q.length < 2) return [];
+    return this.store.fy()!.bankTxns.filter(x => !x.deleted && x.id !== t.id
+      && (`${x.reference} ${x.narration}`.toLowerCase().includes(q) || [x.flatNo, ...(x.splits ?? []).map(s => s.flatNo)].some(f => f?.toLowerCase() === q)))
       .sort((a, b) => b.date.localeCompare(a.date));
   }
   /** What was last chosen by hand for this payer; kept with the books, so it also covers earlier years. */
@@ -251,6 +255,7 @@ export class Txns {
     const t = this.store.fy()!.bankTxns.find(x => x.id === r.id)!;
     this.sel.set(t);
     this.narr.set(t.narration);
+    this.find.set('');
     this.ledger.set(t.status === 'tagged' ? t.ledgerId ?? '' : t.suggestedLedgerId ?? '');
     this.flat.set(t.status === 'tagged' ? t.flatNo ?? '' : t.suggestedFlatNo ?? '');
     this.applyAll.set(true);
