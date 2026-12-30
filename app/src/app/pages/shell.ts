@@ -7,7 +7,7 @@ import { SwUpdate } from '@angular/service-worker';
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
   template: `
     @if (updateReady()) {
-      <div class="banner ok" style="position:sticky;top:0;z-index:20;margin:0;border-radius:0;display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <div class="banner ok update-bar" style="position:sticky;top:0;z-index:20;margin:0;border-radius:0;display:flex;justify-content:space-between;align-items:center;gap:8px">
         <span>A new version of the app is ready.</span>
         <button class="btn small" (click)="reload()">Update</button>
       </div>

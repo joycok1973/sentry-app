@@ -9,7 +9,7 @@ import { APP_VERSION } from './version';
   imports: [RouterOutlet],
   template: `
     @if (ver.latest()) {
-      <div class="page" style="text-align:center;padding-top:80px">
+      <div class="page" style="text-align:center;padding-top:calc(80px + env(safe-area-inset-top))">
         <h2>Update required</h2>
         <p>This is version {{ current }}. Version {{ ver.latest() }} is available.<br><span class="muted">Changes saved on this device are kept and upload after the update.</span></p>
         <button class="btn block" [disabled]="busy()" (click)="update()">{{ busy() ? 'Updating…' : 'Update' }}</button>
