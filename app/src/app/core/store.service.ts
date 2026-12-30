@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ConfigService } from './config.service';
 import { AuthError, ConflictError, GithubService, NetworkError } from './github.service';
-import { BankTxn, Demand, Flat, FlatDue, FyData, Invoice, Ledger, Master, OpeningBal, Rec } from './models';
+import { BankTxn, Demand, Flat, FyData, Invoice, Ledger, Master, OpeningBal, Rec } from './models';
 import { mergeDoc } from './merge';
 import { newFy, newMaster } from './seed';
 import { buildLines, carryForwardLines } from './ledger-engine';
@@ -288,8 +288,17 @@ export class Store {
     this.editFy('Edit narration', d => { const t = d.bankTxns.find(x => x.id === id); if (t) { t.narration = text; this.stamp(t); } });
   }
 
-  saveFlatDue(rec: FlatDue) { this.editFy(`Flat ${rec.flatNo} dues`, d => { (d.flatDues ??= []); this.upsert(d.flatDues, rec); }); }
-  removeFlatDue(id: string) { this.editFy('Delete flat dues entry', d => this.remove(d.flatDues ?? [], id)); }
+  /** What a flat owed (negative: had paid in advance) at the start of the year, including older dated records. */
+  flatOpening(flatNo: string): number {
+    const o = this.openingOf('MAINT_RECV', flatNo);
+    return (o ? o.debit - o.credit : 0) + this.datedDues().filter(d => d.flatNo === flatNo).reduce((s, d) => s + d.amount, 0);
+  }
+  /** Dues entered date-wise by earlier versions; they are replaced by one opening figure per flat. */
+  datedDues() { return (this.fy()?.flatDues ?? []).filter(d => !d.deleted); }
+  setFlatOpening(flatNo: string, amount: number) {
+    for (const d of this.datedDues().filter(x => x.flatNo === flatNo)) this.editFy('Delete dated flat dues', fy => this.remove(fy.flatDues, d.id));
+    this.setOpening('MAINT_RECV', flatNo, amount > 0 ? amount : 0, amount < 0 ? -amount : 0);
+  }
 
   // ---------- pending invoices (memo list, not posted to the books) ----------
   async saveInvoice(rec: Invoice, newFiles: PreparedFile[]): Promise<void> {

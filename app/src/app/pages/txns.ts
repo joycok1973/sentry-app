@@ -179,7 +179,7 @@ export class Txns {
   filter = signal('all'); q = signal(''); month = signal('');
   picked = signal('');   // row highlighted in the table
   splitMode = signal(false); splits = signal<{ flatNo: string; amount: number | null }[]>([]);
-  sel = signal<BankTxn | null>(null); narr = signal(''); find = signal(''); ledger = signal(''); flat = signal(''); applyAll = signal(true);
+  sel = signal<BankTxn | null>(null); narr = signal(''); find = signal(''); ledger = signal(''); flat = signal(''); applyAll = signal(false);
   fmt = money; dd = dispDate; mn = monthName; abs = Math.abs;
 
   constructor() {
@@ -258,7 +258,7 @@ export class Txns {
     this.find.set('');
     this.ledger.set(t.status === 'tagged' ? t.ledgerId ?? '' : t.suggestedLedgerId ?? '');
     this.flat.set(t.status === 'tagged' ? t.flatNo ?? '' : t.suggestedFlatNo ?? '');
-    this.applyAll.set(true);
+    this.applyAll.set(false);
     if (t.splits?.length) { this.splits.set(t.splits.map(s => ({ flatNo: s.flatNo, amount: paiseToRupees(s.amount) }))); this.splitMode.set(true); }
     else { this.splits.set([]); this.splitMode.set(false); }
   }
