@@ -47,18 +47,20 @@ Phones need HTTPS to install the app and use it offline, so put it
 behind IIS or another HTTPS front end for real use.
 
 ## Publish to IIS from GitHub
-**Actions → Publish to IIS → Run workflow** builds the app and server and copies them to the server with Web Deploy.
-Every publish makes users press **Update**.
+**Actions → Publish to IIS → Run workflow** builds the app and server on GitHub, then a runner on the hosting server
+copies them into the site folder. Every publish makes users press **Update**. No ports need opening for this.
 
 On the server, once:
-1. Install IIS, the .NET 8 **Hosting Bundle** and **Web Deploy 3.6** (including the Web Management Service).
-2. Create a site with its own app pool (.NET CLR version: **No Managed Code**) and an HTTPS binding.
+1. Install IIS and the .NET 8 **Hosting Bundle**.
+2. Create a site in `C:\sentry` with its own app pool (.NET CLR version: **No Managed Code**) and an HTTPS binding.
 3. Put `appsettings.Local.json` in the site folder. Publishing never replaces or removes it.
-4. Open port 8172 and give a deploy user rights on the site only (IIS Manager Permissions, plus write access to the folder).
-   Port 8172 needs a certificate GitHub trusts; a self-signed one is refused.
+4. Add the runner: **Settings → Actions → Runners → New self-hosted runner → Windows**, run the commands shown,
+   and answer **Y** to run it as a service (the default account, `NETWORK SERVICE`, is enough).
+5. Let the runner write to the site: `icacls C:\sentry /grant "NETWORK SERVICE:(OI)(CI)M"`
 
-On GitHub, once: **Settings → Environments → production**, add the secrets `DEPLOY_SERVER` (host name),
-`DEPLOY_SITE` (IIS site name), `DEPLOY_USER` and `DEPLOY_PASSWORD`. Avoid `"` and `%` in the password.
+For another folder, set the variable `DEPLOY_PATH` under **Settings → Environments → production**.
+If a publish fails while copying, the site stays offline; run the workflow again.
+Keep the repository private: a runner executes whatever its workflows say.
 
 The IIS server must be able to reach the SQL Server.
 

@@ -7,9 +7,8 @@ concurrency:
   group: publish
   cancel-in-progress: false   # never cut a half-copied release short
 jobs:
-  publish:
+  build:
     runs-on: windows-latest
-    environment: production
     env:
       TZ: Asia/Kolkata
     steps:
@@ -29,22 +28,36 @@ jobs:
           npm run release
       - name: Build the server
         run: dotnet publish server -c Release -o publish
-      - name: Install Web Deploy if missing
-        shell: pwsh
-        run: |
-          if (-not (Test-Path "$env:ProgramFiles\IIS\Microsoft Web Deploy V3\msdeploy.exe")) { choco install webdeploy -y --no-progress }
-      - name: Copy to the server
-        shell: cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: publish
+          retention-days: 7
+
+  deploy:                     # runs on the hosting server itself
+    needs: build
+    runs-on: [self-hosted, windows]
+    environment: production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: site
+      - name: Copy into the site folder
+        shell: powershell
         env:
-          SERVER: ${{ secrets.DEPLOY_SERVER }}
-          SITE: ${{ secrets.DEPLOY_SITE }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
-        # app_offline stops the site while files are replaced; files only the server has (its settings) are left alone
-        run: >-
-          "%ProgramFiles%\IIS\Microsoft Web Deploy V3\msdeploy.exe" -verb:sync
-          -source:contentPath="%GITHUB_WORKSPACE%\publish"
-          -dest:contentPath="%SITE%",computerName="https://%SERVER%:8172/msdeploy.axd?site=%SITE%",userName="%DEPLOY_USER%",password="%DEPLOY_PASSWORD%",authType=Basic
-          -enableRule:AppOffline -enableRule:DoNotDeleteRule
-          -skip:objectName=filePath,absolutePath="appsettings\.Local\.json$"
-          -retryAttempts:6 -retryInterval:5000
+          SITE_PATH: ${{ vars.DEPLOY_PATH || 'C:\sentry' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path $env:SITE_PATH)) { throw "Site folder not found: $env:SITE_PATH" }
+          $offline = Join-Path $env:SITE_PATH 'app_offline.htm'
+          Set-Content $offline 'Updating. Please try again in a minute.'   # IIS stops the app while this file is there
+          Start-Sleep -Seconds 5
+          Remove-Item site\appsettings.Local.json -ErrorAction SilentlyContinue   # the server keeps its own settings
+          # every file is overwritten; files only the server has are left alone. Retried while IIS still holds a file.
+          # if it cannot finish, the step fails and the site stays offline rather than run half updated
+          for ($try = 1; ; $try++) {
+            try { Copy-Item site\* $env:SITE_PATH -Recurse -Force; break }
+            catch { if ($try -ge 6) { throw }; Start-Sleep -Seconds 5 }
+          }
+          Remove-Item $offline
