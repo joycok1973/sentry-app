@@ -1,9 +1,9 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
-import { payerKeys, payerLabel } from '../core/tagging';
+import { payerKeys, payerLabel, payerName } from '../core/tagging';
 import { dispDate, downloadCsv, money, monthName, paiseToRupees, rupeesToPaise } from '../core/utils';
 import { BankTxn } from '../core/models';
 
@@ -17,8 +17,8 @@ interface Row {
   imports: [AppBar, Sheet, FormsModule, RouterLink],
   template: `
     <app-bar title="Entries">
-      <button class="icon-btn" (click)="download()" aria-label="Download CSV" title="Download the entries shown">⇩</button>
-      @if (store.canEdit()) { <a class="icon-btn" routerLink="/entry" aria-label="Add">＋</a> }
+      <button type="button" class="round-btn" (click)="download()" aria-label="Download CSV" title="Download the entries shown"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      @if (store.canEdit()) { <a class="round-btn" routerLink="/entry" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a> }
     </app-bar>
     <div class="page">
       <div class="seg">
@@ -78,11 +78,18 @@ interface Row {
     @if (sel(); as t) {
       <app-sheet (closed)="sel.set(null)">
         <div style="margin-bottom:12px;font-size:13px">
-          <input class="in" style="width:100%" placeholder="Search other entries: name, reference or flat" [ngModel]="find()" (ngModelChange)="find.set($event)">
+          @let who = nameOf(t);
+          <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" class="btn ghost" style="flex:none;width:46px;padding:0;margin-top:4px" [disabled]="!who" (click)="find.set(who)"
+              [attr.aria-label]="who ? 'Search for ' + who : 'No name in this reference'" [title]="who ? 'Search for ' + who : 'No name in this reference'">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
+            </button>
+            <input class="in" style="flex:1;min-width:0" placeholder="Search other entries: name, reference or flat" [ngModel]="find()" (ngModelChange)="find.set($event)">
+          </div>
           @let past = found(t);
-          @if (find().trim().length > 1) { <div class="muted" style="margin-top:6px">{{ past.length }} found in {{ store.fyLabel() }}</div> }
+          @if (find().trim().length > 1) { <div class="muted" style="margin-top:6px">{{ past.length }} found in {{ store.fyLabel() }}@if (older(); as o) { and {{ o.fy }} }</div> }
           <div style="max-height:180px;overflow:auto">
-            @for (p of past; track p.id) {
+            @for (p of past; track $index) {
               <div style="display:flex;gap:8px;padding:4px 0;border-bottom:1px solid var(--bg)">
                 <span style="white-space:nowrap">{{ dd(p.date) }}</span>
                 <span style="flex:1;min-width:0;word-break:break-all">{{ p.reference }}<br>@if (p.splits?.length) { Flats {{ splitFlats(p) }} } @else if (p.flatNo) { Flat <b>{{ p.flatNo }}</b> } @else if (p.ledgerId) { {{ store.ledgerName(p.ledgerId) }} } @else { <span class="out">Untagged</span> }</span>
@@ -104,18 +111,12 @@ interface Row {
             <div style="margin-top:8px"><button class="btn small" (click)="useSuggestion(t)">Use suggestion</button></div>
           </div>
         }
-        @if (store.canEdit() && t.debit > 0 && matchInv(t).length) {
-          <div class="banner">Matches pending invoice@if (matchInv(t).length > 1) { s }:
-            @for (i of matchInv(t); track i.id) {
-              <div style="margin-top:6px"><b>{{ i.vendor }}</b>@if (i.reference) { · {{ i.reference }} }
-                <button class="btn small" style="margin-left:6px" (click)="payInvoice(i.id, t)">Mark paid</button></div>
-            }
-          </div>
-        }
         @if (store.canEdit()) {
           <label class="f">Narration
             <input [ngModel]="narr()" (ngModelChange)="narr.set($event)" placeholder="Add details, e.g. Flat 5A maintenance April">
           </label>
+          <div style="display:flex;gap:8px;align-items:flex-end">
+            <div style="flex:1;min-width:0">
           <label class="f">Account head
             <select [ngModel]="ledger()" (ngModelChange)="ledger.set($event)">
               <option value="">Select…</option>
@@ -124,6 +125,23 @@ interface Row {
               }
             </select>
           </label>
+            </div>
+            @if (t.debit > 0) {
+              <button type="button" class="btn ghost" style="flex:none;width:46px;padding:0;margin-bottom:12px" [style.background]="vendor() ? 'var(--brand)' : null" [style.color]="vendor() ? '#fff' : null" (click)="askVendor.set(!askVendor())"
+                [attr.aria-label]="vendor() ? 'Vendor: ' + store.vendorName(vendor()) : 'Link a vendor'" [title]="vendor() ? 'Vendor: ' + store.vendorName(vendor()) : 'Link a vendor'">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9M3 9v1a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0V9M3 9h18M5 13v7h14v-7M10 20v-4h4v4"/></svg>
+              </button>
+            }
+          </div>
+          @if (t.debit > 0 && askVendor()) {
+            <label class="f">Vendor
+              <select [ngModel]="vendor()" (ngModelChange)="vendor.set($event)">
+                <option value="">No vendor</option>
+                @for (v of store.vendors(); track v.id) { <option [value]="v.id">{{ v.name }}</option> }
+              </select>
+            </label>
+            @if (!store.vendors().length) { <p class="muted" style="margin-top:-6px">Add vendors first: <a routerLink="/vendors">Vendors</a></p> }
+          } @else if (t.debit > 0 && vendor()) { <p class="muted" style="margin-top:-6px">Vendor: <b>{{ store.vendorName(vendor()) }}</b></p> }
           @if (isFlatLedger() && splitMode()) {
             <div class="f">Split between flats (total ₹{{ fmt(t.credit || t.debit) }})
               @for (s of splits(); track $index) {
@@ -163,7 +181,7 @@ interface Row {
             @if (t.status==='tagged') { <button class="btn ghost" (click)="clear(t)">Clear tag</button> }
           </div>
         } @else {
-          <p>{{ t.status==='tagged' ? store.ledgerName(t.ledgerId) : 'Not tagged' }}</p>
+          <p>{{ t.status==='tagged' ? store.ledgerName(t.ledgerId) : 'Not tagged' }}@if (store.vendorName(t.vendorId)) { · {{ store.vendorName(t.vendorId) }} }</p>
         }
         @if (t.linkedTxnId) { <p class="muted" style="margin-top:10px">Bank charge linked to the adjacent NEFT transfer.</p> }
       </app-sheet>
@@ -179,10 +197,32 @@ export class Txns {
   filter = signal('all'); q = signal(''); month = signal('');
   picked = signal('');   // row highlighted in the table
   splitMode = signal(false); splits = signal<{ flatNo: string; amount: number | null }[]>([]);
+  nameOf = payerName;
+  vendor = signal(''); askVendor = signal(false);
+  /** What the popup showed when it opened, to tell what was changed in it. */
+  private opened = { narr: '', vendor: '', ledger: '', flat: '', tag: '' };
+  private tagOf(t: BankTxn) { return JSON.stringify([t.status, t.ledgerId, t.flatNo, t.splits]); }
+  /** Saves the narration and vendor only if they were changed here. */
+  private saveDetails(t: BankTxn) {
+    if (this.narr().trim() !== this.opened.narr.trim()) this.store.setNarration(t.id, this.narr().trim());
+    if (this.vendor() !== this.opened.vendor) this.store.setVendor(t.id, this.vendor());
+  }
   sel = signal<BankTxn | null>(null); narr = signal(''); find = signal(''); ledger = signal(''); flat = signal(''); applyAll = signal(false);
   fmt = money; dd = dispDate; mn = monthName; abs = Math.abs;
 
+  /** Last year's entries, so the popup's search can look there too. */
+  older = signal<{ fy: string; txns: BankTxn[] } | null>(null);
+  private asked = '';
+  private loadOlder() {
+    const fy = this.store.previousYear();
+    if (!fy || this.asked === fy) return;
+    this.asked = fy;
+    this.store.bankTxnsOf(fy).then(txns => this.older.set({ fy, txns }))
+      .catch(() => { this.asked = ''; });   // try again with the next popup
+  }
+
   constructor() {
+    effect(() => { if (this.sel()) untracked(() => this.loadOlder()); });
     const qp = inject(ActivatedRoute).snapshot.queryParamMap;
     const f = qp.get('f');
     if (f) this.filter.set(f);
@@ -239,8 +279,8 @@ export class Txns {
   found(t: BankTxn) {
     const q = this.find().trim().toLowerCase();
     if (q.length < 2) return [];
-    return this.store.fy()!.bankTxns.filter(x => !x.deleted && x.id !== t.id
-      && (`${x.reference} ${x.narration}`.toLowerCase().includes(q) || [x.flatNo, ...(x.splits ?? []).map(s => s.flatNo)].some(f => f?.toLowerCase() === q)))
+    return [...this.store.fy()!.bankTxns.filter(x => !x.deleted && x.id !== t.id), ...(this.older()?.txns ?? [])]
+      .filter(x => (`${x.reference} ${x.narration}`.toLowerCase().includes(q) || [x.flatNo, ...(x.splits ?? []).map(s => s.flatNo)].some(f => f?.toLowerCase() === q)))
       .sort((a, b) => b.date.localeCompare(a.date));
   }
   /** What was last chosen by hand for this payer; kept with the books, so it also covers earlier years. */
@@ -256,9 +296,12 @@ export class Txns {
     this.sel.set(t);
     this.narr.set(t.narration);
     this.find.set('');
+    this.vendor.set(t.vendorId ?? '');
+    this.askVendor.set(false);
     this.ledger.set(t.status === 'tagged' ? t.ledgerId ?? '' : t.suggestedLedgerId ?? '');
     this.flat.set(t.status === 'tagged' ? t.flatNo ?? '' : t.suggestedFlatNo ?? '');
     this.applyAll.set(false);
+    this.opened = { narr: t.narration, vendor: t.vendorId ?? '', ledger: this.ledger(), flat: this.flat(), tag: this.tagOf(t) };
     if (t.splits?.length) { this.splits.set(t.splits.map(s => ({ flatNo: s.flatNo, amount: paiseToRupees(s.amount) }))); this.splitMode.set(true); }
     else { this.splits.set([]); this.splitMode.set(false); }
   }
@@ -283,13 +326,16 @@ export class Txns {
   save(t: BankTxn) {
     if (this.isFlatLedger() && this.splitMode()) {
       this.store.tagSplit(t.id, this.ledger(), this.splits().map(s => ({ flatNo: s.flatNo, amount: rupeesToPaise(Number(s.amount) || 0) })));
-      this.store.setNarration(t.id, this.narr().trim());
+      this.saveDetails(t);
       this.sel.set(null);
       return;
     }
     const ids = [t.id, ...(this.applyAll() ? this.similar(t).map(x => x.id) : [])];
-    this.store.tag(ids, this.ledger(), this.isFlatLedger() ? this.flat() : undefined);
-    this.store.setNarration(t.id, this.narr().trim());
+    // someone else tagged it while this was open, and the tag was left alone here: keep theirs
+    const now = this.store.fy()!.bankTxns.find(x => x.id === t.id);
+    const theirs = !!now && this.tagOf(now) !== this.opened.tag && this.ledger() === this.opened.ledger && this.flat() === this.opened.flat && !this.applyAll();
+    if (!theirs) this.store.tag(ids, this.ledger(), this.isFlatLedger() ? this.flat() : undefined);
+    this.saveDetails(t);
     this.sel.set(null);
   }
   /** CSV of the entries currently listed (respects the filter, search and month). Opens in Excel. */
@@ -306,9 +352,7 @@ export class Txns {
       ['Date', 'Chq no', 'Reference', 'Narration', 'Account head', 'Flat', 'Debit', 'Credit', 'Status', 'Source'], ...data,
       ['', '', '', 'Total', '', '', f(this.totalOut()), f(this.totalIn()), '', '']]);
   }
-  matchInv(t: BankTxn) { return this.store.invoices().filter(i => i.status === 'pending' && i.amount === t.debit); }
-  payInvoice(id: string, t: BankTxn) { this.store.markInvoicePaid(id, t.date, t.reference.slice(0, 60), t.id); }
-  saveNarration(t: BankTxn) { this.store.setNarration(t.id, this.narr().trim()); this.sel.set(null); }
+  saveNarration(t: BankTxn) { this.saveDetails(t); this.sel.set(null); }
   clear(t: BankTxn) { this.store.untag(t.id); this.sel.set(null); }
   acceptAll() {
     const ids = this.confident().map(r => r.id);

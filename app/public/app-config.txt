@@ -1,9 +1,0 @@
-# Non-secret settings for this deployment. One app = one association = one data repo.
-# Do NOT put any GitHub token in this file. Each user logs in with their own token.
-tenantName=AKAOA
-appTitle=Asset Kottaram Apartment Owners Association
-repo=joycok1973/akao1
-branch=main
-fyStartMonth=4
-currency=INR
-defaultMaintenance=3750

@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { Ledger, LedgerType } from '../core/models';
+import { downloadCsv } from '../core/utils';
 
 const TYPES: { v: LedgerType; l: string }[] = [
   { v: 'income', l: 'Income' }, { v: 'expense', l: 'Expense' }, { v: 'asset', l: 'Asset' }, { v: 'liability', l: 'Liability' }, { v: 'fund', l: 'Fund' },
@@ -13,7 +14,8 @@ const TYPES: { v: LedgerType; l: string }[] = [
   imports: [AppBar, Sheet, FormsModule],
   template: `
     <app-bar title="Account heads" [back]="true">
-      @if (store.canEdit()) { <button class="icon-btn" (click)="edit(null)" aria-label="Add">＋</button> }
+      <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      @if (store.canEdit()) { <button class="round-btn" (click)="edit(null)" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button> }
     </app-bar>
     <div class="page"><div class="cols2w">
       @for (g of grouped(); track g.type) {
@@ -66,5 +68,9 @@ export class Ledgers {
       name: this.name().trim(), type: this.type(), group: this.group().trim() || 'Other', active: this.active(),
     } as Ledger);
     this.form.set(null);
+  }
+  csv() {
+    downloadCsv('account-heads.csv', [['Name', 'Type', 'Group', 'Per flat', 'Active'],
+      ...this.grouped().flatMap(g => g.items.map(l => [l.name, g.label, l.group, l.isFlatLedger ? 'Yes' : '', l.active ? 'Yes' : 'No']))]);
   }
 }

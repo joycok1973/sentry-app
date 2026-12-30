@@ -21,7 +21,10 @@ export interface BankAccount extends Rec { name: string; bankName: string; accou
 
 export interface Attachment { name: string; path: string; type: string; size: number; }
 /** A vendor bill waiting for payment. A memo list only: it does not post to the books (expenses are booked when paid). */
+export interface VendorContact { name?: string; phone?: string; email?: string; }
+export interface Vendor extends Rec { name: string; address?: string; contacts?: VendorContact[]; gstin?: string; notes?: string; }
 export interface Invoice extends Rec {
+  vendorId?: string;
   vendor: string; date: string; reference: string; narration: string; amount: number;
   status: 'pending' | 'paid'; paidDate?: string; paidNote?: string; paidTxnId?: string;
   attachments: Attachment[];
@@ -32,6 +35,7 @@ export interface Master {
   ledgers: Ledger[]; flats: Flat[]; payerMap: PayerMap[]; rules: Rule[]; fds: Fd[]; bankAccounts: BankAccount[];
   settings: Record<string, string | number>;
   invoices?: Invoice[];
+  vendors?: Vendor[];
 }
 
 export interface OpeningBal extends Rec { ledgerId: string; flatNo?: string; debit: number; credit: number; }
@@ -41,6 +45,7 @@ export interface ImportRec extends Rec {
   newCount: number; dupCount: number; skippedCount: number; by: string; at: string;
 }
 export interface BankTxn extends Rec {
+  vendorId?: string;
   fp: string; importId: string; date: string; chqNo: string; cod: string;
   reference: string;   // narration exactly as printed on the bank statement (never edited)
   narration: string;   // user's own description; starts as a copy of the reference
@@ -51,6 +56,7 @@ export interface BankTxn extends Rec {
   status: 'untagged' | 'tagged'; linkedTxnId?: string; payerKey?: string;
 }
 export interface ManualTxn extends Rec {
+  vendorId?: string;
   date: string; narration: string; amount: number; type: 'income' | 'expense';
   mode: 'bank' | 'cash'; ledgerId: string; flatNo?: string;
 }

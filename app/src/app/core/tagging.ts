@@ -113,6 +113,14 @@ export function suggest(t: BankTxn, master: Master, history: BankTxn[]): Suggest
   return undefined;
 }
 
+/** The person named in a bank reference (UPI, IMPS, NEFT, RTGS or a cash line), or '' when there is none. */
+export function payerName(t: Pick<BankTxn, 'reference' | 'narration' | 'credit' | 'debit'>): string {
+  const m = /^(?:CR|DR)\|(?:UPI|IMPS|NEFT|RTGS):(.+?)(?::\d{4})?$/.exec(payerKeys(t)[0] ?? '');
+  if (m) return m[1];
+  const cash = /^(?:BY|TO) CASH\b(.*)$/.exec(clean(refOf(t)));
+  return cash ? cash[1].replace(/[^A-Z .]+/g, ' ').replace(/\s+/g, ' ').trim() : '';
+}
+
 /** Short readable title for a bank line: the payer's name for UPI/IMPS/NEFT, otherwise the narration. */
 export function payerLabel(t: Pick<BankTxn, 'reference' | 'narration' | 'credit' | 'debit'>): string {
   const m = /^(?:CR|DR)\|(UPI|IMPS|NEFT|RTGS):(.+?)(?::\d{4})?$/.exec(payerKeys(t)[0] ?? '');

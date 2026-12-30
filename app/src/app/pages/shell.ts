@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { SwUpdate } from '@angular/service-worker';
+import { Store } from '../core/store.service';
 
 @Component({
   selector: 'app-shell',
@@ -12,7 +13,7 @@ import { SwUpdate } from '@angular/service-worker';
         <button class="btn small" (click)="reload()">Update</button>
       </div>
     }
-    <router-outlet />
+    @if (!store.switching()) { <router-outlet /> }
     <nav class="tabs">
       <a routerLink="/home" routerLinkActive="active"><span class="ic">⌂</span>Home</a>
       <a routerLink="/txns" routerLinkActive="active"><span class="ic">☰</span>Entries</a>
@@ -23,6 +24,7 @@ import { SwUpdate } from '@angular/service-worker';
   `,
 })
 export class Shell {
+  store = inject(Store);
   updateReady = signal(false);
   constructor() {
     const sw = inject(SwUpdate);

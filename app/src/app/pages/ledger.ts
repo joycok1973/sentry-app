@@ -10,10 +10,6 @@ import { StatementView } from './statement-view';
   imports: [FormsModule, StatementView],
   template: `
     <div>
-      <div class="row-btns" style="justify-content:flex-end;margin-bottom:8px">
-        <button class="btn small ghost" (click)="csv()">⇩ CSV</button>
-        <button class="btn small ghost" (click)="print()">🖶 Print</button>
-      </div>
       <label class="f">Account
         <select [ngModel]="ledger()" (ngModelChange)="ledger.set($event); flat.set(''); from.set(''); to.set('')">
           @for (g of groups(); track g.label) {

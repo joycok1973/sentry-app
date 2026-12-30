@@ -3,13 +3,15 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AppBar } from '../ui';
 import { Store } from '../core/store.service';
-import { money, paiseToRupees, rupeesToPaise } from '../core/utils';
+import { money, paiseToRupees, rupeesToPaise, downloadCsv } from '../core/utils';
 
 @Component({
   selector: 'app-opening',
   imports: [AppBar, FormsModule],
   template: `
-    <app-bar title="Opening balances" [back]="true" />
+    <app-bar title="Opening balances" [back]="true">
+      <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+    </app-bar>
     <div class="page">
       <div class="banner">Balances at the start of <b>{{ store.fyLabel() }}</b> ({{ store.range().from }}). Enter positive amounts as <b>Debit</b> (assets) or <b>Credit</b> (liabilities / funds).
         Any difference goes to the General Fund automatically. Flat dues are entered under More → Pending MMC (Opening).</div>
@@ -50,4 +52,8 @@ export class Opening {
     this.store.setOpening(id, undefined, cur.debit, cur.credit);
   }
   done() { this.router.navigateByUrl('/home'); }
+  csv() {
+    downloadCsv(`opening-balances-${this.store.fyLabel()}.csv`, [['Ledger', 'Debit', 'Credit'],
+      ...this.ledgers().map(l => [l.name, this.val(l.id, 'debit')?.toFixed(2) ?? '', this.val(l.id, 'credit')?.toFixed(2) ?? ''])]);
+  }
 }

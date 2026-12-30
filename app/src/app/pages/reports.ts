@@ -1,7 +1,7 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { ReportNav } from '../core/report-nav';
+import { ReportNav, ReportTab } from '../core/report-nav';
 import { StmtRow } from '../core/statement';
 import { AppBar } from '../ui';
 import { Ledger } from './ledger';
@@ -14,13 +14,12 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
   selector: 'app-reports',
   imports: [AppBar, FormsModule, RouterLink, Ledger],
   template: `
-    <app-bar title="Reports">
-      @if (tab()!=='ledger') { <button class="icon-btn" (click)="csv()" aria-label="Download CSV">⇩</button>
-      <button class="icon-btn" (click)="print()" aria-label="Print">🖶</button> }
+    <app-bar title="Reports" [backFn]="nav.canBack() ? stepBack : undefined">
+      <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      <button type="button" class="round-btn" (click)="print()" aria-label="Print" title="Print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 18H4v-7a2 2 0 012-2h12a2 2 0 012 2v7h-3M7 14h10v6H7z"/></svg></button>
     </app-bar>
     <div class="page">
       <div class="row-btns" style="margin-bottom:8px;align-items:center">
-        <button class="btn small ghost" [disabled]="!nav.canBack()" (click)="nav.goBack()">‹ Back</button>
         <span class="muted" style="font-size:12.5px">Tap an account name, flat or narration to open it</span>
       </div>
       <div class="seg">
@@ -38,8 +37,14 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
             @for (m of store.months(); track m) { <option [value]="m+'-01'">From {{ mn(m) }}</option> }
           </select>
         }
+        @if (tab()==='tb') {
+          <select class="in" style="flex:1" [ngModel]="nav.tbFrom()" (ngModelChange)="nav.tbFrom.set($event)">
+            <option value="">From FY start</option>
+            @for (m of store.months(); track m) { <option [value]="m">From {{ mn(m) }}</option> }
+          </select>
+        }
         <select class="in" style="flex:1" [ngModel]="upto()" (ngModelChange)="upto.set($event)">
-          @for (m of store.months(); track m) { <option [value]="m">{{ tab()==='pl' ? 'To' : 'As at' }} {{ mn(m) }}</option> }
+          @for (m of store.months(); track m) { <option [value]="m">{{ tab()==='pl' || tab()==='tb' ? 'To' : 'As at' }} {{ mn(m) }}</option> }
         </select>
         @if (tab()==='fo') {
           <label style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" [ngModel]="pendingOnly()" (ngModelChange)="pendingOnly.set($event)"> Pending only</label>
@@ -55,7 +60,7 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
           <div class="card"><table class="tbl">
             <thead><tr><th>Ledger</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
             <tbody>
-              @for (r of tb().rows; track r.ledger.id) { <tr [class.sel]="picked()==='tb'+r.ledger.id" (click)="picked.set('tb'+r.ledger.id)"><td class="acct" title="Open ledger" (click)="$event.stopPropagation(); picked.set('tb'+r.ledger.id); drill(r.ledger.id)">{{ r.ledger.name }} ›</td><td class="num">{{ r.dr ? fmt(r.dr) : '' }}</td><td class="num">{{ r.cr ? fmt(r.cr) : '' }}</td></tr> }
+              @for (r of tb().rows; track r.ledger.id) { <tr [class.sep]="$index > 0 && r.ledger.type !== tb().rows[$index - 1].ledger.type" [class.sel]="picked()==='tb'+r.ledger.id" (click)="picked.set('tb'+r.ledger.id)"><td class="acct" title="Open ledger" (click)="$event.stopPropagation(); picked.set('tb'+r.ledger.id); drillTb(r.ledger.id)">{{ r.ledger.name }} ›</td><td class="num">{{ r.dr ? fmt(r.dr) : '' }}</td><td class="num">{{ r.cr ? fmt(r.cr) : '' }}</td></tr> }
               <tr class="tot"><td>Total</td><td class="num">{{ fmt(tb().totalDr) }}</td><td class="num">{{ fmt(tb().totalCr) }}</td></tr>
             </tbody></table>
             @if (tb().totalDr !== tb().totalCr) { <div class="banner err" style="margin-top:10px">Trial balance does not tally!</div> }
@@ -117,10 +122,19 @@ export class Reports {
   tab = this.nav.tab; upto = this.nav.upto; from = this.nav.from;
   constructor() {
     const q = inject(ActivatedRoute).snapshot.queryParamMap;
-    if (q.get('tab') === 'ledger') { this.tab.set('ledger'); this.nav.lgLedger.set(q.get('ledger') ?? 'BANK'); this.nav.lgFlat.set(q.get('flat') ?? ''); this.nav.lgFrom.set(''); this.nav.lgTo.set(''); }
+    const tab = q.get('tab') as ReportTab | null;
+    if (tab) {   // opened from a link: start afresh on what it asks for
+      this.nav.newYear();
+      this.tab.set(tab); this.upto.set(q.get('upto') ?? ''); this.from.set(q.get('from') ?? '');
+      this.nav.lgLedger.set(q.get('ledger') ?? 'BANK'); this.nav.lgFlat.set(q.get('flat') ?? '');
+      this.nav.lgFrom.set(q.get('lfrom') ?? ''); this.nav.lgTo.set(q.get('lto') ?? '');
+      // the request is used once, so coming back from an entry keeps the place reached since
+      setTimeout(() => this.router.navigate(['/reports'], { replaceUrl: true }));
+    }
     if (!this.store.months().includes(this.upto())) this.upto.set(this.defaultMonth());
     if (!this.from()) this.from.set(this.store.range().from);
   }
+  stepBack = () => this.nav.goBack();
   drill(id: string) { this.nav.drillLedger(id, '', '', this.upto()); window.scrollTo(0, 0); }
   drillPl(id: string) {
     const f = this.from().slice(0, 7);
@@ -139,17 +153,29 @@ export class Reports {
     return ms.includes(t) ? t : t < ms[0] ? ms[0] : ms[11];
   }
   private to = computed(() => monthEnd(this.upto()));
-  tb = computed(() => trialBalance(this.store.master()!, this.store.lines(), this.to()));
+  /** From the start: balances as they stand. From a later month: only what moved in the period. */
+  tb = computed(() => {
+    const from = this.nav.tbFrom(), lines = this.store.lines();
+    return trialBalance(this.store.master()!, from ? lines.filter(l => l.ref !== 'opening' && l.date >= from + '-01') : lines, this.to());
+  });
+  drillTb(id: string) {
+    const from = this.nav.tbFrom();
+    if (!from) return this.drill(id);
+    this.nav.drillLedger(id, '', from, this.upto()); window.scrollTo(0, 0);
+  }
   pl = computed(() => incomeExpenditure(this.store.master()!, this.store.lines(), this.from(), this.to()));
   bs = computed(() => balanceSheet(this.store.master()!, this.store.lines(), this.store.range().from, this.to()));
   fo = computed(() => flatOutstanding(this.store.master()!, this.store.lines(), this.to()));
   pendingOnly = signal(true);
   foRows = computed(() => this.pendingOnly() ? this.fo().filter(r => r.outstanding > 0) : this.fo());
-  suspense = computed(() => this.tb().rows.find(r => r.ledger.id === 'SUSPENSE')?.dr ?? 0);
+  /** Everything still untagged, received and paid added together: netting them could hide both. */
+  suspense = computed(() => this.store.lines().filter(l => l.ledgerId === 'SUSPENSE' && l.date <= this.to()).reduce((s, l) => s + l.dr + l.cr, 0));
   foTotal = (k: 'opening' | 'demanded' | 'received' | 'outstanding' | 'advanceIn') => this.foRows().reduce((s, r) => s + r[k], 0);
 
+  private ledgerView = viewChild(Ledger);
   print() { window.print(); }
   csv() {
+    if (this.tab() === 'ledger') { this.ledgerView()?.csv(); return; }   // the ledger writes its own file
     const f = (p: number) => (p / 100).toFixed(2);
     const t = this.tab(), name = `${t}-${this.store.fyLabel()}-${this.upto()}.csv`;
     if (t === 'tb') downloadCsv(name, [['Ledger', 'Debit', 'Credit'], ...this.tb().rows.map(r => [r.ledger.name, f(r.dr), f(r.cr)]), ['Total', f(this.tb().totalDr), f(this.tb().totalCr)]]);

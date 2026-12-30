@@ -35,14 +35,71 @@ export function dropDuplicateRows(rows: BankTxn[]): BankTxn[] {
   return rows.map(t => changed.get(t.id) ?? t);
 }
 
-/** Merge two documents that consist of arrays of records plus plain fields. Arrays merge by id, other fields: local wins. */
-export function mergeDoc<T extends object>(local: T, remote: T): T {
+/** A value written the same way whatever the order of its fields; absent, null and an empty list count as the same. */
+export function canon(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canon).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().filter(k => o[k] != null && !(Array.isArray(o[k]) && !(o[k] as unknown[]).length))
+      .map(k => `${JSON.stringify(k)}:${canon(o[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v) ?? '';
+}
+
+/** Fields that only make sense together: they are taken from one side as a set. */
+const TOGETHER = ['status', 'ledgerId', 'flatNo', 'splits', 'tagSource'];
+
+/** Both sides changed the record: each keeps what only it changed; where both did, the later stamp decides. */
+function mergeRecord<T extends Rec>(base: T, local: T, remote: T): T {
+  const [b, l, r] = [base, local, remote] as unknown as Record<string, unknown>[];
+  const localLater = local.updatedAt > remote.updatedAt || (local.updatedAt === remote.updatedAt && local.rev > remote.rev);
+  const out: Record<string, unknown> = { ...r };
+  const fields = [...new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(r)])];
+  const groups = [TOGETHER, ...fields.filter(k => !TOGETHER.includes(k)).map(k => [k])];
+  const read = (o: Record<string, unknown>, keys: string[]) => canon(keys.map(k => o[k] ?? null));
+  for (const g of groups) {
+    if (read(l, g) === read(b, g)) continue;                  // not changed here
+    if (read(r, g) !== read(b, g) && !localLater) continue;   // changed on both sides, theirs is later
+    for (const k of g) out[k] = l[k];
+  }
+  out['rev'] = Math.max(local.rev, remote.rev);
+  out['updatedAt'] = localLater ? local.updatedAt : remote.updatedAt;
+  return out as unknown as T;
+}
+
+/**
+ * Three-way merge of one record list. `base` is what both sides started from, so the side that did not change
+ * something gives way, whatever the clocks say.
+ */
+function mergeFrom<T extends Rec>(base: T[], local: T[], remote: T[]): T[] {
+  const was = new Map(base.map(r => [r.id, r]));
+  const map = new Map(remote.map(r => [r.id, r]));
+  for (const l of local) {
+    const r = map.get(l.id), b = was.get(l.id), untouched = !!b && canon(b) === canon(l);
+    if (!r) { if (!untouched) map.set(l.id, l); continue; }   // untouched here and gone there: it was removed (a restore)
+    if (untouched) continue;
+    if (b) map.set(l.id, canon(b) === canon(r) ? l : mergeRecord(b, l, r));
+    else if (l.updatedAt > r.updatedAt || (l.updatedAt === r.updatedAt && l.rev > r.rev)) map.set(l.id, l);
+  }
+  return [...map.values()];
+}
+
+/**
+ * Merge two documents that consist of arrays of records plus plain fields, given the copy `base` both started from.
+ * Without a base: arrays merge by id and the later stamp wins, other fields: local wins.
+ */
+export function mergeDoc<T extends object>(local: T, remote: T, base?: T): T {
   const out: Record<string, unknown> = { ...(remote as Record<string, unknown>) };
+  const from = base as Record<string, unknown> | undefined;
   for (const [k, v] of Object.entries(local)) {
-    const rv = (remote as Record<string, unknown>)[k];
-    if (Array.isArray(v) && Array.isArray(rv)) out[k] = mergeTable(v as Rec[], rv as Rec[]);
-    else if (v && rv && typeof v === 'object' && !Array.isArray(v)) out[k] = { ...(rv as object), ...(v as object) };
-    else out[k] = v;
+    const rv = (remote as Record<string, unknown>)[k], bv = from?.[k];
+    if (Array.isArray(v) && Array.isArray(rv)) out[k] = Array.isArray(bv) ? mergeFrom(bv as Rec[], v as Rec[], rv as Rec[]) : mergeTable(v as Rec[], rv as Rec[]);
+    else if (v && rv && typeof v === 'object' && !Array.isArray(v)) {
+      const merged: Record<string, unknown> = { ...(rv as object) };
+      for (const [key, value] of Object.entries(v as Record<string, unknown>))
+        if (!bv || canon(value) !== canon((bv as Record<string, unknown>)[key])) merged[key] = value;   // only what was changed here
+      out[k] = merged;
+    } else out[k] = v;
   }
   if (Array.isArray(out['bankTxns'])) out['bankTxns'] = dropDuplicateRows(out['bankTxns'] as BankTxn[]);
   return out as T;

@@ -65,7 +65,7 @@ import { dispDate, money } from '../core/utils';
             <input type="checkbox" [ngModel]="autoTag()" (ngModelChange)="autoTag.set($event)"> Tag entries automatically when they match earlier tagged entries
           </label>
           <div class="row-btns">
-            <button class="btn" style="flex:1" [disabled]="!p.txns.length" (click)="confirm()">Import {{ p.txns.length }} rows</button>
+            <button class="btn" style="flex:1" [disabled]="!p.txns.length || saving()" (click)="confirm()">Import {{ p.txns.length }} rows</button>
             <button class="btn ghost" (click)="reset()">Cancel</button>
           </div>
         }
@@ -118,10 +118,14 @@ export class ImportPage {
       this.error.set('Could not read this PDF: ' + (e instanceof Error ? e.message : e));
     } finally { this.busy.set(false); (ev.target as HTMLInputElement).value = ''; }
   }
-  autoTag = signal(true);
-  confirm() {
+  autoTag = signal(true); saving = signal(false);
+  async confirm() {
+    if (this.saving()) return;
+    this.saving.set(true);
     const s = this.store.importStatement(this.parsed()!, this.fileName(), this.hash, this.autoTag());
-    this.parsed.set(null); this.done.set(s);
+    // not kept: the preview stays, so it can be tried again
+    if (await this.store.settled()) { this.parsed.set(null); this.done.set(s); }
+    this.saving.set(false);
   }
   setOpening(p: number) { this.store.setOpening('BANK', undefined, p > 0 ? p : 0, p < 0 ? -p : 0); this.done.update(d => ({ ...d!, opening: undefined })); }
   reset() { this.parsed.set(null); this.done.set(null); this.error.set(''); }

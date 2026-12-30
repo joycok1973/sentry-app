@@ -54,7 +54,9 @@ export const monthName = (ym: string) => `${MN[+ym.slice(5, 7) - 1]} ${ym.slice(
 export const dispDate = (iso: string) => `${iso.slice(8, 10)} ${MN[+iso.slice(5, 7) - 1]} ${iso.slice(2, 4)}`;
 
 export function downloadCsv(name: string, rows: (string | number)[][]) {
-  const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+  // text starting like a formula is marked as text for spreadsheets; plain numbers, negative ones too, are left alone
+  const safe = (s: string) => /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s) ? `'${s}` : s;
+  const esc = (v: string | number) => `"${safe(String(v)).replace(/"/g, '""')}"`;
   const blob = new Blob(['\ufeff' + rows.map(r => r.map(esc).join(',')).join('\n')], { type: 'text/csv' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name; a.click();

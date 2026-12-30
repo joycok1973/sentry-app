@@ -11,8 +11,8 @@ import { StatementView } from './statement-view';
   imports: [AppBar, RouterLink, StatementView],
   template: `
     <app-bar [title]="'Flat ' + no" [back]="true">
-      <button class="icon-btn" (click)="csv()" aria-label="Download CSV">⇩</button>
-      <button class="icon-btn" (click)="print()" aria-label="Print">🖶</button>
+      <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      <button type="button" class="round-btn" (click)="print()" aria-label="Print" title="Print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 18H4v-7a2 2 0 012-2h12a2 2 0 012 2v7h-3M7 14h10v6H7z"/></svg></button>
     </app-bar>
     <div class="page">
       @if (flat(); as f) {

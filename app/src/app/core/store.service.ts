@@ -1,20 +1,25 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
-import { ConfigService } from './config.service';
-import { AuthError, ConflictError, GithubService, NetworkError } from './github.service';
-import { BankTxn, Demand, Flat, FyData, Invoice, Ledger, Master, OpeningBal, Rec } from './models';
-import { mergeDoc } from './merge';
+import { ConfigService, DEFAULT_MAINTENANCE } from './config.service';
+import { ApiService, AuthError, ConflictError, FinYear, Me, NetworkError, Role } from './api.service';
+import { BankTxn, Demand, Flat, FyData, Invoice, Ledger, Master, OpeningBal, Rec, Vendor } from './models';
+import { canon, mergeDoc } from './merge';
 import { newFy, newMaster } from './seed';
 import { buildLines, carryForwardLines } from './ledger-engine';
 import { ParsedStatement } from './statement-parser';
 import { payerKeys, suggest } from './tagging';
 import { VersionService } from './version.service';
+import { ReportNav } from './report-nav';
+import { Trail } from './trail';
 import { fyLabelOf, fyMonths, fyRange, hash, txnFingerprint, uuid } from './utils';
 import { PreparedFile, safeName, toAttachment } from './attach';
-import { SealedToken, kvDel, kvGet, kvSet, openToken, sealToken } from './vault';
+import { SealedToken, kvDel, kvGet, kvPurge, kvSet, openToken, sealToken } from './vault';
 
 type SyncState = 'synced' | 'pending' | 'saving' | 'offline' | 'error';
 type Target = 'master' | 'fy';
-interface CacheEntry<T> { data: T; sha?: string; dirty: boolean; }
+const TOKEN_KEY = 'session';
+const OFFLINE_MSG = 'Cannot reach the server';
+interface Saved<T> { data: T; version?: string; }
+const REFRESH_MS = 30_000;
 
 export interface ImportSummary {
   total: number; added: number; duplicates: number; otherYear: number; warnings: string[];
@@ -24,21 +29,28 @@ export interface ImportSummary {
 @Injectable({ providedIn: 'root' })
 export class Store {
   private cfgSvc = inject(ConfigService);
-  private gh = inject(GithubService);
+  private api = inject(ApiService);
   private ver = inject(VersionService);
+  private reportNav = inject(ReportNav);
+  private trail = inject(Trail);
 
   readonly master = signal<Master | null>(null);
   readonly fy = signal<FyData | null>(null);
   readonly user = signal('');
-  readonly perm = signal<'admin' | 'write' | 'read'>('read');
+  readonly perm = signal<Role>('read');
   readonly fyLabel = signal('');
   readonly sync = signal<SyncState>('synced');
   readonly syncMsg = signal('');
   readonly needsInit = signal(false);
+  readonly offline = signal(false);   // server unreachable: the app cannot be used
 
-  readonly canEdit = computed(() => this.perm() !== 'read');
+  readonly years = signal<FinYear[]>([]);
+  readonly switching = signal(false);   // the screen is rebuilt for the new year
+  readonly yearClosed = computed(() => this.years().some(y => y.fy === this.fyLabel() && y.status === 'closed'));
+  readonly canEdit = computed(() => this.perm() !== 'read' && !this.offline() && !this.yearClosed());
   readonly ready = computed(() => !!this.master() && !!this.fy());
   readonly cfg = () => this.cfgSvc.cfg;
+  readonly defaultMaintenance = computed(() => Number(this.master()?.settings?.['defaultMaintenance'] ?? DEFAULT_MAINTENANCE));
   readonly range = computed(() => fyRange(this.fyLabel() || fyLabelOf(new Date().toISOString().slice(0, 10), this.cfg().fyStartMonth), this.cfg().fyStartMonth));
   readonly months = computed(() => fyMonths(this.fyLabel(), this.cfg().fyStartMonth));
   readonly lines = computed(() => {
@@ -47,11 +59,45 @@ export class Store {
   });
   readonly invoices = computed(() => (this.master()?.invoices ?? []).filter(i => !i.deleted)
     .sort((a, b) => a.date.localeCompare(b.date)));
+  readonly vendors = computed(() => (this.master()?.vendors ?? []).filter(v => !v.deleted)
+    .sort((a, b) => a.name.localeCompare(b.name)));
+  /** Other years' entries, read when vendor balances are shown: what is owed does not restart each year. */
+  private readonly otherYears = signal<FyData[] | null>(null);
+  /** Payments linked to a vendor in every year, or null until the other years have been read. */
+  readonly vendorPayments = computed(() => {
+    const other = this.otherYears(), cur = this.fy();
+    if (!other || !cur) return null;
+    return [...other.filter(d => d.fy !== cur.fy), cur].flatMap(d => [
+      ...d.bankTxns.filter(t => !t.deleted && t.vendorId && t.debit > 0)
+        .map(t => ({ vendorId: t.vendorId!, date: t.date, amount: t.debit, text: t.narration || t.reference, mode: 'Bank' })),
+      ...d.manualTxns.filter(t => !t.deleted && t.vendorId && t.type === 'expense')
+        .map(t => ({ vendorId: t.vendorId!, date: t.date, amount: t.amount, text: t.narration, mode: 'Cash' })),
+    ]);
+  });
+  async loadVendorPayments() {
+    const docs = await Promise.all(this.years().map(async y => {
+      const r = await this.api.getFile(`fy-${y.fy}.json`, true);
+      return r ? JSON.parse(r.text) as FyData : null;
+    }));
+    this.otherYears.set(docs.filter(d => !!d));
+  }
+  vendorName(id?: string) { return this.vendors().find(v => v.id === id)?.name ?? ''; }
+  saveVendor(v: Vendor) { this.editMaster('Vendor', m => this.upsert(m.vendors ??= [], v)); }
+  removeVendor(id: string) { this.editMaster('Delete vendor', m => this.remove(m.vendors ?? [], id)); }
+  /** Links a bank payment to a vendor, or removes the link. */
+  setVendor(id: string, vendorId: string | undefined) {
+    const cur = this.fy()!.bankTxns.find(x => x.id === id);
+    if (!cur || (cur.vendorId ?? '') === (vendorId ?? '')) return;
+    this.editFy('Link vendor', d => { const t = d.bankTxns.find(x => x.id === id); if (t) { t.vendorId = vendorId || undefined; this.stamp(t); } });
+  }
+
   readonly ledgerMap = computed(() => new Map((this.master()?.ledgers ?? []).map(l => [l.id, l])));
   readonly flatsList = computed(() => (this.master()?.flats ?? []).filter(f => !f.deleted && f.active)
     .sort((a, b) => a.flatNo.localeCompare(b.flatNo, undefined, { numeric: true })));
 
-  private shas: Partial<Record<Target, string>> = {};
+  private stored: Partial<Record<Target, string>> = {};
+  /** What the server last confirmed, in memory only, to go back to when a save fails. */
+  private saved: { master?: Saved<Master>; fy?: Saved<FyData> } = {};
   private dirty: Record<Target, boolean> = { master: false, fy: false };
   private msgs: string[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -60,7 +106,15 @@ export class Store {
   private pinSealed: SealedToken | undefined;
 
   constructor() {
-    addEventListener('online', () => this.flush());
+    // keep this screen in step with the server
+    // the books are never stored on the device; this removes copies made by earlier versions
+    kvPurge('cache:', 'perm:').catch(() => {});
+    if (!navigator.onLine) this.goOffline();
+    addEventListener('online', () => this.retry());
+    addEventListener('offline', () => this.goOffline());
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.refresh(); });
+    setInterval(() => { if (document.visibilityState === 'visible') this.refresh(); }, REFRESH_MS);
+    addEventListener('beforeunload', e => { if (this.dirty.master || this.dirty.fy) e.preventDefault(); });   // still saving
     effect(() => {
       const s = this.master()?.settings;
       if (s?.['appTitle'] && s['tenantName']) this.cfgSvc.setNames(String(s['appTitle']), String(s['tenantName']));
@@ -71,126 +125,154 @@ export class Store {
 
   // ---------- login ----------
   async sealedUser(): Promise<string | undefined> {
-    this.pinSealed = await kvGet<SealedToken>(`tok:${this.cfg().repo}`);
+    this.pinSealed = await kvGet<SealedToken>(TOKEN_KEY);
     return this.pinSealed?.user;
   }
 
-  async loginWithToken(username: string, token: string, pin: string, fy: string) {
-    const token0 = token.trim();
-    this.gh.repo = this.cfg().repo; this.gh.branch = this.cfg().branch; this.gh.token = token0;
-    const me = await this.gh.whoAmI();
-    if (me.toLowerCase() !== username.trim().toLowerCase()) throw new AuthError(`This token belongs to "${me}", not "${username}"`);
-    const perm = await this.gh.access();
-    if (pin) await kvSet(`tok:${this.cfg().repo}`, await sealToken(me, token0, pin));
-    await this.start(me, perm, fy);
+  async loginWithPassword(code: string, username: string, password: string, pin: string) {
+    const r = await this.api.login(code.trim(), username.trim(), password);
+    this.api.token = r.token;
+    // only the session token is kept on the device, never the password
+    if (pin) await kvSet(TOKEN_KEY, await sealToken(`${r.code}/${r.user}`, r.token, pin));
+    else await this.forgetPin();   // signing in without a PIN must not leave an old one behind
+    this.cfgSvc.setNames(r.name, r.code);
+    this.cfgSvc.setStartMonth(r.startMonth);
+    await this.start(r.user, r.role);
   }
 
-  async loginWithPin(pin: string, fy: string) {
-    const sealed = this.pinSealed ?? await kvGet<SealedToken>(`tok:${this.cfg().repo}`);
+  async forgetPin() { await kvDel(TOKEN_KEY); this.pinSealed = undefined; }
+
+  async loginWithPin(pin: string) {
+    const sealed = this.pinSealed ?? await kvGet<SealedToken>(TOKEN_KEY);
     if (!sealed) throw new Error('No saved login on this device');
-    const token = await openToken(sealed, pin);
-    this.gh.repo = this.cfg().repo; this.gh.branch = this.cfg().branch; this.gh.token = token;
-    let perm = (await kvGet<'admin' | 'write' | 'read'>(`perm:${this.cfg().repo}:${sealed.user}`)) ?? 'read';
-    try { perm = await this.gh.access(); await kvSet(`perm:${this.cfg().repo}:${sealed.user}`, perm); }
-    catch (e) { if (!(e instanceof NetworkError)) throw e; }
-    await this.start(sealed.user, perm, fy);
+    this.api.token = await openToken(sealed, pin);
+    let me: Me;
+    try { me = await this.api.me(); }
+    catch (e) { if (e instanceof NetworkError) this.goOffline(); throw e; }
+    this.cfgSvc.setNames(me.name, me.code);
+    this.cfgSvc.setStartMonth(me.startMonth);
+    await this.start(me.user, me.role);
   }
 
-  async forgetDevice() { await kvDel(`tok:${this.cfg().repo}`); this.pinSealed = undefined; }
+  currentYear() { return fyLabelOf(new Date().toISOString().slice(0, 10), this.cfg().fyStartMonth); }
+  /** The year before the open one, or '' when the books have none. */
+  previousYear() {
+    const sy = +this.fyLabel().slice(0, 4) - 1;
+    const label = `${sy}-${String((sy + 1) % 100).padStart(2, '0')}`;
+    return this.years().some(y => y.fy === label) ? label : '';
+  }
+  /** Bank entries of another year, for looking up only; read quietly and never saved back. */
+  async bankTxnsOf(fy: string): Promise<BankTxn[]> {
+    const r = await this.api.getFile(`fy-${fy}.json`, true);
+    return r ? (JSON.parse(r.text) as FyData).bankTxns.filter(t => !t.deleted) : [];
+  }
+  async loadYears(quiet = false) { this.years.set(await this.api.years(quiet)); }
 
-  private async start(user: string, perm: 'admin' | 'write' | 'read', fy: string) {
+  /** Opens this year, or the latest open one when this year has not been added yet. */
+  private async start(user: string, perm: Role) {
     this.user.set(user); this.perm.set(perm);
+    await this.loadYears();
+    const all = this.years(), cur = this.currentYear();   // newest first
+    const fy = (all.find(y => y.fy === cur) ?? all.find(y => y.status === 'open') ?? all[0])?.fy ?? cur;
     await kvSet('prefs', { user, fy });
     await this.loadYear(fy);
   }
 
+  async switchYear(fy: string) {
+    if (fy === this.fyLabel()) return;
+    this.switching.set(true);
+    try { await this.loadYear(fy); }
+    catch (e) { alert(e instanceof Error ? e.message : 'Could not open that year'); }
+    finally { this.reportNav.newYear(); this.switching.set(false); }
+  }
+
   async loadYear(fy: string) {
     await this.flush();
+    await this.loadYears().catch(() => {});
+    let m: { text: string; version: string } | null, f: { text: string; version: string } | null;
+    try {
+      m = await this.api.getFile('master.json');
+      f = await this.api.getFile(`fy-${fy}.json`);
+    } catch (e) {
+      if (!(e instanceof NetworkError)) throw e;
+      this.goOffline();
+      if (this.ready()) return;   // stay on the year already open
+      throw e;
+    }
+    this.offline.set(false);
+    if (this.fyLabel() && this.fyLabel() !== fy) this.trail.barrier();
     this.fyLabel.set(fy);
+    this.stored.master = m?.version; this.stored.fy = f?.version;
+    this.dirty.master = this.dirty.fy = false;
+    this.saved = {};
     this.fy.set(null);
-    const repo = this.cfg().repo;
-    const cm = await kvGet<CacheEntry<Master>>(`cache:${repo}:master`);
-    const cf = await kvGet<CacheEntry<FyData>>(`cache:${repo}:fy:${fy}`);
-    let online = true;
-    const pull = async <T extends object>(t: Target, path: string, cache?: CacheEntry<T>): Promise<T | null> => {
-      this.dirty[t] = cache?.dirty ?? false; this.shas[t] = cache?.sha;
-      if (!online) return cache?.data ?? null;
-      try {
-        const r = await this.gh.getFile(path);
-        if (!r) { if (cache) this.dirty[t] = true; return cache?.data ?? null; }   // repo lost the file: push our copy again
-        const remote = JSON.parse(r.text) as T;
-        this.shas[t] = r.sha;
-        if (cache?.dirty) return mergeDoc(cache.data, remote);
-        this.dirty[t] = false;
-        return remote;
-      } catch (e) {
-        if (e instanceof NetworkError && cache) { online = false; return cache.data; }
-        throw e;
-      }
-    };
-    const master = await pull<Master>('master', 'master.json', cm);
-    const fyData = await pull<FyData>('fy', `fy-${fy}.json`, cf);
-    if (!online) this.setSync('offline', 'Offline - showing saved data');
-    if (!master) { this.needsInit.set(true); this.master.set(null); return; }
+    if (!m) { this.needsInit.set(true); this.master.set(null); return; }
     this.needsInit.set(false);
+    const master = JSON.parse(m.text) as Master;
     master.invoices ??= [];
     this.master.set(master);
-    if (fyData) {   // older files had only the bank text in `narration`
+    this.saved.master = { data: master, version: m.version };
+    if (f) {   // older files had only the bank text in `narration`
+      const fyData = JSON.parse(f.text) as FyData;
       for (const t of fyData.bankTxns) if (t.reference === undefined) t.reference = t.narration;
       fyData.flatDues ??= [];
       this.fy.set(fyData);
-    } else { this.fy.set(newFy(fy)); if (this.canEdit()) this.markDirty('fy', `Start financial year ${fy}`); }
-    await this.persist();
-    if (this.dirty.master || this.dirty.fy) this.flush();
-    else if (online) this.setSync('synced', '');
+      this.saved.fy = { data: fyData, version: f.version };
+      this.setSync('synced', '');
+    } else {
+      this.fy.set(newFy(fy));
+      if (this.canEdit()) this.markDirty('fy', `Start financial year ${fy}`); else this.setSync('synced', '');
+    }
   }
 
   async initBooks(bankName: string, accountNo: string, ifsc: string) {
-    this.master.set(newMaster(bankName, accountNo, ifsc, await this.seedFlats()));
+    if (!this.needsInit()) return;   // never over books that exist
+    const master = newMaster(bankName, accountNo, ifsc);
+    master.settings = { ...master.settings, fyStartMonth: this.cfg().fyStartMonth };   // saving replaces the stored settings
+    this.master.set(master);
     this.needsInit.set(false);
     if (!this.fy()) this.fy.set(newFy(this.fyLabel()));
     this.markDirty('master', 'Initialise books');
     this.markDirty('fy', `Start financial year ${this.fyLabel()}`);
   }
 
-  /** Flats listed in public/flats.txt (flatNo,owner,monthly rupees) are created with the books. */
-  private async seedFlats(): Promise<Flat[]> {
-    try {
-      const res = await fetch('flats.txt', { cache: 'no-cache' });
-      if (!res.ok) return [];
-      return (await res.text()).split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')).map(l => {
-        const [no, owner, amt] = l.split(',').map(x => x.trim());
-        return this.stamp({
-          id: 'flat-' + no.toUpperCase(), flatNo: no.toUpperCase(), ownerName: owner || '', active: true,
-          monthlyMaintenance: Math.round(Number(amt || this.cfg().defaultMaintenance) * 100), rev: 0, updatedAt: '', updatedBy: '',
-        } as Flat);
-      });
-    } catch { return []; }
-  }
-
-  async logout() {
+  /** `forget` also removes the PIN sign-in from this device. */
+  async logout(forget = false) {
     await this.flush();
-    this.gh.token = '';
+    // a PIN keeps the session usable for next time; without one it ends here
+    if (forget || !await this.sealedUser()) await this.api.logout().catch(() => {});
+    if (forget) { await kvDel(TOKEN_KEY); this.pinSealed = undefined; }
+    this.api.token = '';
+    this.saved = {};
+    this.otherYears.set(null);
     this.master.set(null); this.fy.set(null); this.user.set('');
-  }
-
-  async listYears(): Promise<string[]> {
-    const cur = fyLabelOf(new Date().toISOString().slice(0, 10), this.cfg().fyStartMonth);
-    const set = new Set<string>([cur, this.fyLabel()].filter(Boolean));
-    try { for (const n of await this.gh.listDir()) { const m = /^fy-(\d{4}-\d{2})\.json$/.exec(n); if (m) set.add(m[1]); } } catch { /* offline */ }
-    return [...set].sort().reverse();
   }
 
   // ---------- mutations ----------
   stamp<T extends Rec>(r: T): T { r.rev = (r.rev ?? 0) + 1; r.updatedAt = new Date().toISOString(); r.updatedBy = this.user(); return r; }
 
   editFy(msg: string, fn: (d: FyData) => void) {
-    if (!this.canEdit()) return;
+    if (this.refused()) return;
     const d = structuredClone(this.fy()!); fn(d); this.fy.set(d); this.markDirty('fy', msg);
   }
   editMaster(msg: string, fn: (m: Master) => void) {
-    if (!this.canEdit()) return;
+    if (this.refused()) return;
     const m = structuredClone(this.master()!); fn(m); this.master.set(m); this.markDirty('master', msg);
+  }
+  private warned = 0;
+  private failures = 0;
+  /** Waits for the changes just made to reach the server. False if they were not kept (the user has been told why). */
+  async settled(): Promise<boolean> {
+    const before = this.failures;
+    while ((this.dirty.master || this.dirty.fy) && this.failures === before && this.ready() && this.perm() !== 'read') await this.flush();
+    return this.failures === before && !this.dirty.master && !this.dirty.fy && this.canEdit();
+  }
+  /** True when a change cannot be made now; says why when the server is the reason. */
+  private refused(): boolean {
+    if (this.canEdit()) return false;
+    if (this.yearClosed() && this.perm() !== 'read' && !this.offline()) alert(`Not saved: ${this.fyLabel()} is closed.`);
+    if (this.offline() && Date.now() - this.warned > 2000) { this.warned = Date.now(); alert('Not saved: cannot reach the server. Try again when it is back.'); }
+    return true;
   }
   upsert<T extends Rec>(arr: T[], rec: T) {
     const i = arr.findIndex(x => x.id === rec.id);
@@ -237,7 +319,7 @@ export class Store {
     });
     const sum: ImportSummary = {
       total: p.txns.length, added: fresh.length, duplicates: dup, otherYear: other,
-      warnings: p.warnings, opening: p.openingBalance, importId,
+      warnings: p.warnings, opening: this.yearOpening(p), importId,
       fileSeen: fy.imports.some(i => !i.deleted && i.fileHash === fileHash), autoTagged,
     };
     if (fresh.length || !sum.fileSeen) {
@@ -253,6 +335,15 @@ export class Store {
       });
     }
     return sum;
+  }
+
+  /** The bank balance on the first day of the open year, if this statement reaches back to it. */
+  private yearOpening(p: ParsedStatement): number | undefined {
+    const start = this.range().from;
+    if (!(p.periodFrom && p.periodFrom <= start) && !(p.txns[0]?.date < start)) return undefined;
+    const first = p.txns.find(t => fyLabelOf(t.date, this.cfg().fyStartMonth) === this.fyLabel());
+    const opening = first ? first.balance - first.credit + first.debit : undefined;
+    return Number.isFinite(opening) ? opening : undefined;
   }
 
   /** Tag one or more bank rows; remembers payer -> ledger/flat for next time. */
@@ -306,30 +397,20 @@ export class Store {
     this.setOpening('MAINT_RECV', flatNo, amount > 0 ? amount : 0, amount < 0 ? -amount : 0);
   }
 
-  // ---------- pending invoices (memo list, not posted to the books) ----------
+  // ---------- invoices (memo list, not posted to the books) ----------
   async saveInvoice(rec: Invoice, newFiles: PreparedFile[]): Promise<void> {
     if (await this.ver.outdated()) throw new Error('Update the app before saving');
     const uploaded = [];
-    for (const f of newFiles) {   // attachments are uploaded straight to the repo; this needs a connection
+    for (const f of newFiles) {   // attachments are uploaded straight to the server; this needs a connection
       const path = `attachments/inv-${rec.id}/${Date.now()}-${safeName(f.name)}`;
-      await this.gh.putBase64(path, f.b64, undefined, `Attach ${f.name} to invoice ${rec.reference || rec.vendor} [${this.user()}]`);
+      await this.api.putBase64(path, f.b64);
       uploaded.push(toAttachment(f, path));
     }
     rec.attachments = [...rec.attachments, ...uploaded];
     this.editMaster(`Invoice ${rec.vendor} ${rec.reference}`.trim(), m => { m.invoices ??= []; this.upsert(m.invoices, rec); });
   }
   removeInvoice(id: string) { this.editMaster('Delete invoice', m => this.remove(m.invoices ?? [], id)); }
-  async removeAttachment(inv: Invoice, path: string) {
-    this.editMaster('Remove attachment', m => { const i = m.invoices?.find(x => x.id === inv.id); if (i) { i.attachments = i.attachments.filter(a => a.path !== path); this.stamp(i); } });
-    try { await this.gh.deleteFile(path, `Remove attachment [${this.user()}]`); } catch { /* file stays in the repo; harmless */ }
-  }
-  attachmentBlob(path: string) { return this.gh.getBlob(path); }
-  markInvoicePaid(id: string, date: string, note: string, txnId?: string) {
-    this.editMaster('Invoice paid', m => { const i = m.invoices?.find(x => x.id === id); if (i) { i.status = 'paid'; i.paidDate = date; i.paidNote = note; i.paidTxnId = txnId; this.stamp(i); } });
-  }
-  reopenInvoice(id: string) {
-    this.editMaster('Invoice reopened', m => { const i = m.invoices?.find(x => x.id === id); if (i) { i.status = 'pending'; i.paidDate = undefined; i.paidNote = undefined; i.paidTxnId = undefined; this.stamp(i); } });
-  }
+  attachmentBlob(path: string) { return this.api.getBlob(path); }
 
   /** One bank entry shared by several flats (e.g. one owner paying for two flats with a single transfer). */
   tagSplit(id: string, ledgerId: string, splits: { flatNo: string; amount: number }[]) {
@@ -383,13 +464,16 @@ export class Store {
   async carryForward(): Promise<number> {
     const sy = +this.fyLabel().slice(0, 4);
     const prev = `${sy - 1}-${String(sy % 100).padStart(2, '0')}`;
-    const r = await this.gh.getFile(`fy-${prev}.json`);
-    const cached = r ? JSON.parse(r.text) as FyData : (await kvGet<CacheEntry<FyData>>(`cache:${this.cfg().repo}:fy:${prev}`))?.data;
-    if (!cached) throw new Error(`No data found for ${prev}`);
+    const r = await this.api.getFile(`fy-${prev}.json`);
+    if (!r) throw new Error(`No data found for ${prev}`);
+    const cached = JSON.parse(r.text) as FyData;
     const lines = buildLines(this.master()!, cached, fyRange(prev, this.cfg().fyStartMonth).from);
     const rows = carryForwardLines(this.master()!, lines);
+    if (!rows.length) throw new Error(`${prev} has no balances to carry forward; nothing was changed`);
     this.editFy(`Carry forward balances from ${prev}`, d => {
       for (const o of d.openingBalances) if (!o.deleted) this.remove(d.openingBalances, o.id);
+      // the closing balances already include what the dated records stood for
+      for (const due of d.flatDues) if (!due.deleted) this.remove(d.flatDues, due.id);
       for (const c of rows) {
         const id = `ob-${c.ledgerId}-${c.flatNo ?? ''}`;
         const ex = d.openingBalances.find(o => o.id === id);
@@ -405,35 +489,29 @@ export class Store {
   saveLedger(l: Ledger) { this.editMaster(`Ledger ${l.name}`, m => this.upsert(m.ledgers, l)); }
 
   // ---------- sync ----------
+  /** A change goes to the server straight away; it is kept only if the server accepts it. */
   private markDirty(t: Target, msg: string) {
     this.dirty[t] = true; this.edits[t]++; this.msgs.push(msg);
-    this.setSync('pending', '');
-    this.persist();
+    this.setSync('saving', '');
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.flush(), 1500);
+    this.timer = setTimeout(() => this.flush(), 0);   // lets edits made together go as one save
   }
   private setSync(s: SyncState, m: string) { this.sync.set(s); this.syncMsg.set(m); }
 
-  private async persist() {
-    const repo = this.cfg().repo;
-    if (this.master()) await kvSet(`cache:${repo}:master`, { data: this.master(), sha: this.shas.master, dirty: this.dirty.master });
-    if (this.fy()) await kvSet(`cache:${repo}:fy:${this.fyLabel()}`, { data: this.fy(), sha: this.shas.fy, dirty: this.dirty.fy });
-  }
-
-  /** Uploads unsaved changes. A call made while an upload is running waits for that upload. */
+  /** Sends the current changes to the server. A call made while an upload is running waits for that upload. */
   flush(): Promise<void> {
     if (this.flushing) return this.flushing;
-    if (!this.canEdit() || !this.ready() || !(this.dirty.master || this.dirty.fy)) return Promise.resolve();
+    if (this.perm() === 'read' || !this.ready() || !(this.dirty.master || this.dirty.fy)) return Promise.resolve();
     return this.flushing = this.upload().finally(() => { this.flushing = undefined; });
   }
 
   private async upload() {
     clearTimeout(this.timer);
-    if (await this.ver.outdated()) return;   // an old copy must not write; the changes stay on this device
     this.setSync('saving', '');
     const sent = this.msgs.length;
     const message = [...new Set(this.msgs)].slice(-3).join('; ') || 'Update';
     try {
+      if (await this.ver.outdated()) throw new Error('Update the app before saving');   // an old copy must not write
       for (const t of ['master', 'fy'] as Target[]) {
         if (!this.dirty[t]) continue;
         const path = t === 'master' ? 'master.json' : `fy-${this.fyLabel()}.json`;
@@ -441,40 +519,107 @@ export class Store {
           const data = t === 'master' ? this.master()! : this.fy()!;
           const edit = this.edits[t];
           try {
-            this.shas[t] = await this.gh.putFile(path, JSON.stringify(data, null, 1), this.shas[t], `${message} [${this.user()}]`);
+            this.stored[t] = await this.api.putFile(path, JSON.stringify(data), this.stored[t], message);
             if (this.edits[t] === edit) this.dirty[t] = false;   // else changed during the upload: still unsaved
+            if (t === 'master') this.saved.master = { data: data as Master, version: this.stored[t] };
+            else this.saved.fy = { data: data as FyData, version: this.stored[t] };
             break;
           } catch (e) {
             if (!(e instanceof ConflictError) || attempt > 3) throw e;
-            const r = await this.gh.getFile(path);   // someone else pushed first: merge by record id and retry
+            const r = await this.api.getFile(path, true);   // someone else pushed first: merge by record id and retry
             if (r) {
               const latest = t === 'master' ? this.master()! : this.fy()!;   // may have been edited while we were waiting
-              const merged = mergeDoc(latest, JSON.parse(r.text));
-              this.shas[t] = r.sha;
+              const remote = JSON.parse(r.text);
+              const merged = mergeDoc(latest as object, remote, this.saved[t]?.data as object | undefined);
+              this.stored[t] = r.version;
+              // the server's copy is now the common starting point, and the one to go back to
+              if (t === 'master') this.saved.master = { data: remote as Master, version: r.version };
+              else this.saved.fy = { data: remote as FyData, version: r.version };
               if (t === 'master') this.master.set(merged as Master); else this.fy.set(merged as FyData);
-            } else this.shas[t] = undefined;
+            } else this.stored[t] = undefined;
           }
         }
       }
       this.msgs.splice(0, sent);
-      await this.persist();
-      if (this.dirty.master || this.dirty.fy) {   // edited during the upload: save again shortly
-        this.setSync('pending', '');
+      if (this.dirty.master || this.dirty.fy) {   // edited during the upload: save that too
         clearTimeout(this.timer);
-        this.timer = setTimeout(() => this.flush(), 1500);
-      } else this.setSync('synced', '');
+        this.timer = setTimeout(() => this.flush(), 0);
+      } else {
+        this.setSync('synced', '');
+        setTimeout(() => this.refresh(true), 0);   // read back what the server now holds
+      }
     } catch (e) {
-      await this.persist();
-      if (e instanceof NetworkError) this.setSync('offline', 'Offline - changes will sync later');
+      const kept = e instanceof NetworkError ? await this.reachedServer() : false;
+      if (kept) {
+        this.msgs.splice(0, sent);
+        this.dirty.master = this.dirty.fy = false;
+        this.setSync('synced', '');
+        setTimeout(() => this.refresh(true), 0);
+      } else await this.discard(e, kept === undefined);
+    }
+  }
+
+  /** After a dropped connection: true if the server holds what was being sent, undefined if it cannot be asked. */
+  private async reachedServer(): Promise<boolean | undefined> {
+    const changed = (['master', 'fy'] as Target[]).filter(t => this.dirty[t])
+      .map(t => ({ path: t === 'master' ? 'master.json' : `fy-${this.fyLabel()}.json`, data: canon(t === 'master' ? this.master() : this.fy()) }));
+    for (const wait of [1000, 3000, 6000]) {
+      await new Promise(done => setTimeout(done, wait));
+      try {
+        for (const c of changed) {
+          const r = await this.api.getFile(c.path, true);
+          if (!r || canon(JSON.parse(r.text)) !== c.data) return false;
+        }
+        return true;
+      } catch (e) { if (!(e instanceof NetworkError)) return undefined; }
+    }
+    return undefined;
+  }
+
+  /** The server did not take the change: go back to what it last confirmed, and say so. */
+  private async discard(e: unknown, unsure = false) {
+    clearTimeout(this.timer);
+    this.failures++;
+    this.dirty.master = this.dirty.fy = false;
+    this.msgs = [];
+    const { master: m, fy: f } = this.saved;
+    if (m) { this.stored.master = m.version; this.master.set(m.data); }
+    if (f) { this.stored.fy = f.version; this.fy.set(f.data); }
+    const why = e instanceof Error ? e.message : 'Save failed';
+    if (e instanceof NetworkError) this.goOffline(); else this.setSync('error', why);
+    alert(unsure ? `${why}. Your last change may or may not have been saved. When the connection is back, check before entering it again.`
+      : `Not saved: ${why}. Your last change was not kept; please make it again.`);
+  }
+
+  private goOffline() { this.offline.set(true); this.setSync('offline', OFFLINE_MSG); }
+
+  /** The Retry button, and the device coming back online. */
+  async retry() {
+    if (this.ready()) return this.refresh(true, false);
+    try { await this.api.me(); this.offline.set(false); }
+    catch (e) { if (!(e instanceof NetworkError)) this.offline.set(false); }   // any answer means the server is there
+  }
+
+  /** Brings in what is on the server now. `force` reads the data even when the version has not moved. */
+  async refresh(force = false, quiet = true) {
+    if (!this.user() || !this.ready() || this.flushing || this.dirty.master || this.dirty.fy) return;
+    const label = this.fyLabel(), before = this.edits.master + this.edits.fy;
+    try {
+      const versions = await this.api.versions();
+      await this.loadYears(quiet);
+      const read = async (t: Target, name: string) =>
+        force || String(versions[name]) !== this.stored[t] ? await this.api.getFile(name, quiet) : null;
+      const m = await read('master', 'master.json'), f = await read('fy', `fy-${label}.json`);
+      // something was edited or the year changed while waiting: leave the screen alone
+      if (label !== this.fyLabel() || before !== this.edits.master + this.edits.fy || !this.user()) return;
+      if (m) { const data = JSON.parse(m.text) as Master; data.invoices ??= []; this.stored.master = m.version; this.master.set(data); this.saved.master = { data, version: m.version }; }
+      if (f) { const data = JSON.parse(f.text) as FyData; data.flatDues ??= []; this.stored.fy = f.version; this.fy.set(data); this.saved.fy = { data, version: f.version }; }
+      this.offline.set(false);
+      this.setSync('synced', '');
+    } catch (e) {
+      if (e instanceof NetworkError) this.goOffline();
       else this.setSync('error', e instanceof Error ? e.message : 'Sync failed');
     }
   }
 
-  async syncNow() {
-    if (this.dirty.master || this.dirty.fy) { await this.flush(); return; }
-    this.setSync('saving', '');
-    try { await this.loadYear(this.fyLabel()); } catch (e) {
-      this.setSync(e instanceof NetworkError ? 'offline' : 'error', e instanceof Error ? e.message : 'Sync failed');
-    }
-  }
 }

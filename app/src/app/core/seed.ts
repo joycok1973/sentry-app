@@ -60,7 +60,7 @@ export function newMaster(bankName: string, accountNo: string, ifsc: string, fla
     ledgers: structuredClone(STARTER_LEDGERS),
     flats, payerMap: [], rules: structuredClone(STARTER_RULES), fds: [],
     bankAccounts: [{ id: 'bank1', name: bankName || 'Bank', bankName, accountNo, ifsc, ledgerId: 'BANK', ...stamp }],
-    settings: {}, invoices: [],
+    settings: {}, invoices: [], vendors: [],
   };
 }
 

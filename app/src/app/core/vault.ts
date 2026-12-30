@@ -6,6 +6,11 @@ export const kvGet = async <T>(k: string): Promise<T | undefined> => (await db()
 export const kvSet = async (k: string, v: unknown) => { await (await db()).put('kv', v, k); };
 export const kvDel = async (k: string) => { await (await db()).delete('kv', k); };
 
+/** Deletes every entry whose name starts with one of the prefixes. */
+export async function kvPurge(...prefixes: string[]) {
+  for (const k of await (await db()).getAllKeys('kv')) if (prefixes.some(p => String(k).startsWith(p))) await kvDel(String(k));
+}
+
 const b2s = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b)));
 const s2b = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
@@ -17,7 +22,7 @@ async function keyFrom(pin: string, salt: Uint8Array) {
 
 export interface SealedToken { user: string; salt: string; iv: string; ct: string; }
 
-/** Keeps the user's GitHub token on the device, encrypted with their PIN. */
+/** Keeps the user's sign-in token on the device, encrypted with their PIN. */
 export async function sealToken(user: string, token: string, pin: string): Promise<SealedToken> {
   const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyFrom(pin, salt), new TextEncoder().encode(token));

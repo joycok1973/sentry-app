@@ -68,7 +68,7 @@ export function trialBalance(master: Master, lines: Line[], to: string): TrialBa
     if (n === 0) continue;
     rows.push({ ledger: led, dr: n > 0 ? n : 0, cr: n < 0 ? -n : 0 });
   }
-  const order = ['asset', 'liability', 'fund', 'income', 'expense'];
+  const order = ['income', 'expense', 'asset', 'liability', 'fund'];
   rows.sort((a, b) => order.indexOf(a.ledger.type) - order.indexOf(b.ledger.type) || a.ledger.name.localeCompare(b.ledger.name));
   return { rows, totalDr: rows.reduce((s, r) => s + r.dr, 0), totalCr: rows.reduce((s, r) => s + r.cr, 0) };
 }

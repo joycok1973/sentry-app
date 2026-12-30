@@ -11,7 +11,7 @@ const toB64 = (buf: ArrayBuffer) => {
   return btoa(s);
 };
 
-/** Photos are shrunk (max 1600 px, JPEG) so the repository stays small; PDFs are kept as they are. */
+/** Photos are shrunk (max 1600 px, JPEG) so the database stays small; PDFs are kept as they are. */
 export async function prepareFile(file: File): Promise<PreparedFile> {
   const isImage = file.type.startsWith('image/');
   const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);

@@ -34,8 +34,9 @@ export class VersionService {
 
   /** Downloads the new version before reloading; a plain reload would reopen the cached one. */
   async update() {
-    try {
-      if (this.sw.isEnabled && await this.sw.checkForUpdate()) await this.sw.activateUpdate();
+    try {   // drop the saved copy of the screens altogether, so the reload comes from the server
+      for (const r of await navigator.serviceWorker?.getRegistrations() ?? []) await r.unregister();
+      for (const k of await caches.keys()) await caches.delete(k);
     } catch { /* reload anyway */ }
     location.reload();
   }

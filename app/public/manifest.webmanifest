@@ -1,6 +1,6 @@
 {
-  "name": "Asset Kottaram Apartment Owners Association",
-  "short_name": "AKAOA",
+  "name": "Sentry App",
+  "short_name": "Sentry App",
   "display": "standalone",
   "scope": "./",
   "start_url": "./",

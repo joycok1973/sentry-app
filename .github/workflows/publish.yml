@@ -1,0 +1,50 @@
+name: Publish to IIS
+on:
+  workflow_dispatch:          # only when "Run workflow" is pressed
+permissions:
+  contents: read
+concurrency:
+  group: publish
+  cancel-in-progress: false   # never cut a half-copied release short
+jobs:
+  publish:
+    runs-on: windows-latest
+    environment: production
+    env:
+      TZ: Asia/Kolkata
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build the app
+        working-directory: app
+        run: |
+          npm ci
+          npm run release
+      - name: Build the server
+        run: dotnet publish server -c Release -o publish
+      - name: Install Web Deploy if missing
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:ProgramFiles\IIS\Microsoft Web Deploy V3\msdeploy.exe")) { choco install webdeploy -y --no-progress }
+      - name: Copy to the server
+        shell: cmd
+        env:
+          SERVER: ${{ secrets.DEPLOY_SERVER }}
+          SITE: ${{ secrets.DEPLOY_SITE }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
+        # app_offline stops the site while files are replaced; files only the server has (its settings) are left alone
+        run: >-
+          "%ProgramFiles%\IIS\Microsoft Web Deploy V3\msdeploy.exe" -verb:sync
+          -source:contentPath="%GITHUB_WORKSPACE%\publish"
+          -dest:contentPath="%SITE%",computerName="https://%SERVER%:8172/msdeploy.axd?site=%SITE%",userName="%DEPLOY_USER%",password="%DEPLOY_PASSWORD%",authType=Basic
+          -enableRule:AppOffline -enableRule:DoNotDeleteRule
+          -skip:objectName=filePath,absolutePath="appsettings\.Local\.json$"
+          -retryAttempts:6 -retryInterval:5000

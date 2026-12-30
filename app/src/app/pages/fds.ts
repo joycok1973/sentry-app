@@ -3,14 +3,15 @@ import { FormsModule } from '@angular/forms';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { Fd } from '../core/models';
-import { dispDate, money, rupeesToPaise, todayIso } from '../core/utils';
+import { dispDate, money, rupeesToPaise, todayIso, downloadCsv } from '../core/utils';
 
 @Component({
   selector: 'app-fds',
   imports: [AppBar, Sheet, FormsModule],
   template: `
     <app-bar title="Fixed deposits" [back]="true">
-      @if (store.canEdit()) { <button class="icon-btn" (click)="open()" aria-label="Add">＋</button> }
+      <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      @if (store.canEdit()) { <button class="round-btn" (click)="open()" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button> }
     </app-bar>
     <div class="page">
       <div class="stat" style="margin-bottom:12px"><div class="k">Total FD balance (books)</div><div class="v">₹{{ fmt(total()) }}</div></div>
@@ -72,5 +73,11 @@ export class Fds {
       this.store.upsert(m.fds, fd);
     });
     this.form.set(false);
+  }
+  private rs = (p: number) => (p / 100).toFixed(2);
+  csv() {
+    downloadCsv('fixed-deposits.csv', [['Bank', 'FD number', 'Start', 'Maturity', 'Rate %', 'Status', 'Balance'],
+      ...this.fds().map(f => [f.bank, f.fdNo, f.startDate, f.maturityDate, f.rate, f.status, this.rs(this.bal(f.ledgerId))]),
+      ['', 'Total', '', '', '', '', this.rs(this.total())]]);
   }
 }

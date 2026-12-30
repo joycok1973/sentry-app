@@ -4,14 +4,15 @@ import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { flatOutstanding } from '../core/ledger-engine';
 import { Flat } from '../core/models';
-import { money, paiseToRupees, rupeesToPaise, todayIso } from '../core/utils';
+import { money, paiseToRupees, rupeesToPaise, todayIso, downloadCsv } from '../core/utils';
 
 @Component({
   selector: 'app-flats',
   imports: [AppBar, Sheet, FormsModule],
   template: `
     <app-bar title="Flats" [back]="true">
-      @if (store.canEdit()) { <button class="icon-btn" (click)="edit(null)" aria-label="Add flat">＋</button> }
+      <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      @if (store.canEdit()) { <button class="round-btn" (click)="edit(null)" aria-label="Add flat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button> }
     </app-bar>
     <div class="page">
       @if (store.canEdit() && rows().length) {
@@ -86,7 +87,7 @@ export class Flats {
     this.no.set(f?.flatNo ?? ''); this.owner.set(f?.ownerName ?? ''); this.tenant.set(f?.tenantName ?? '');
     this.ownerMobile.set(f?.ownerMobile ?? ''); this.ownerContact.set(f?.ownerContact ?? '');
     this.tenantMobile.set(f?.tenantMobile ?? ''); this.tenantContact.set(f?.tenantContact ?? '');
-    this.monthly.set(paiseToRupees(f?.monthlyMaintenance ?? rupeesToPaise(this.store.cfg().defaultMaintenance)));
+    this.monthly.set(paiseToRupees(f?.monthlyMaintenance ?? rupeesToPaise(this.store.defaultMaintenance())));
   }
   save() {
     const no = this.no().trim().toUpperCase();
@@ -103,10 +104,19 @@ export class Flats {
     this.store.saveFlat(rec);
     this.form.set(null);
   }
-  genDemand() {
+  async genDemand() {
+    this.msg.set('');
     const t = todayIso(), r = this.store.range();
     const upto = (t < r.from ? r.from : t > r.to ? r.to : t).slice(0, 7);
     const n = this.store.generateDemands(upto);
-    this.msg.set(n ? `${n} demand entries created.` : 'Demand already generated up to this month.');
+    if (!n) this.msg.set('Demand already generated up to this month.');
+    else if (await this.store.settled()) this.msg.set(`${n} demand entries created.`);
+  }
+  private rs = (p: number) => (p / 100).toFixed(2);
+  csv() {
+    downloadCsv('flats.csv', [
+      ['Flat', 'Owner', 'Owner mobile', 'Owner contact', 'Tenant', 'Tenant mobile', 'Tenant contact', 'Monthly maintenance', 'Outstanding'],
+      ...this.rows().map(r => [r.flat.flatNo, r.flat.ownerName ?? '', r.flat.ownerMobile ?? '', r.flat.ownerContact ?? '', r.flat.tenantName ?? '',
+        r.flat.tenantMobile ?? '', r.flat.tenantContact ?? '', this.rs(r.flat.monthlyMaintenance), this.rs(r.outstanding)])]);
   }
 }
