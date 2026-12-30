@@ -17,6 +17,7 @@ import { APP_BUILT, APP_VERSION } from '../version';
 
       <div class="list">
         <a class="item" routerLink="/flats"><div class="main"><div class="t">Flats</div><div class="s">Owners and monthly maintenance</div></div>›</a>
+        <a class="item" routerLink="/history"><div class="main"><div class="t">History</div><div class="s">Who changed what, and when</div></div>›</a>
         <a class="item" routerLink="/old-dues"><div class="main"><div class="t">Pending MMC (Opening)</div><div class="s">Flat arrears from before this app</div></div>›</a>
         <a class="item" routerLink="/invoices"><div class="main"><div class="t">Pending invoices</div><div class="s">Bills to pay, with scans / PDFs</div></div>›</a>
         <a class="item" routerLink="/ledgers"><div class="main"><div class="t">Account heads (ledgers)</div><div class="s">Chart of accounts</div></div>›</a>
