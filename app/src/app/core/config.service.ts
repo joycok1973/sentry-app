@@ -32,5 +32,15 @@ export class ConfigService {
         defaultMaintenance: +(kv['defaultMaintenance'] ?? DEFAULTS.defaultMaintenance),
       } as AppConfig;
     } catch { /* keep defaults */ }
+    // names set on the Association screen, remembered so the sign-in screen shows them too
+    try { const n = JSON.parse(localStorage.getItem(this.namesKey()) ?? 'null'); if (n) this.cfg = { ...this.cfg, ...n }; } catch { /* ignore */ }
   }
+
+  /** The books' own names replace the ones in app-config.txt. */
+  setNames(appTitle: string, tenantName: string) {
+    this.cfg = { ...this.cfg, appTitle, tenantName };
+    document.title = appTitle;
+    try { localStorage.setItem(this.namesKey(), JSON.stringify({ appTitle, tenantName })); } catch { /* storage blocked */ }
+  }
+  private namesKey() { return `names:${this.cfg.repo}`; }
 }

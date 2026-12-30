@@ -59,5 +59,9 @@ export function describeChanges(before: Doc, after: Doc, ledgerName: (id: string
     if (added.length > MANY) out.push(`Added ${added.length} records: ${TABLES[table]}`);
     else out.push(...added);
   }
+  for (const [key, name] of [['appTitle', 'full name'], ['tenantName', 'short name']]) {
+    const was = (before['settings'] as Doc | undefined)?.[key], now = (after['settings'] as Doc | undefined)?.[key];
+    if (now && was !== now) out.push(`Association ${name}: ${was ?? 'default'} → ${now}`);
+  }
   return out.length > LIMIT ? [...out.slice(0, LIMIT), `… and ${out.length - LIMIT} more changes`] : out;
 }

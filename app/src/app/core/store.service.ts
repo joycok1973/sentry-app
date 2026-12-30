@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { ConfigService } from './config.service';
 import { AuthError, ConflictError, GithubService, NetworkError } from './github.service';
 import { BankTxn, Demand, Flat, FyData, Invoice, Ledger, Master, OpeningBal, Rec } from './models';
@@ -61,6 +61,10 @@ export class Store {
 
   constructor() {
     addEventListener('online', () => this.flush());
+    effect(() => {
+      const s = this.master()?.settings;
+      if (s?.['appTitle'] && s['tenantName']) this.cfgSvc.setNames(String(s['appTitle']), String(s['tenantName']));
+    });
   }
 
   ledgerName = (id?: string) => (id ? this.ledgerMap().get(id)?.name ?? id : '');
