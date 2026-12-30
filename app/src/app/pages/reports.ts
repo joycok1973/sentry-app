@@ -143,7 +143,7 @@ export class Reports {
   pl = computed(() => incomeExpenditure(this.store.master()!, this.store.lines(), this.from(), this.to()));
   bs = computed(() => balanceSheet(this.store.master()!, this.store.lines(), this.store.range().from, this.to()));
   fo = computed(() => flatOutstanding(this.store.master()!, this.store.lines(), this.to()));
-  pendingOnly = signal(false);
+  pendingOnly = signal(true);
   foRows = computed(() => this.pendingOnly() ? this.fo().filter(r => r.outstanding > 0) : this.fo());
   suspense = computed(() => this.tb().rows.find(r => r.ledger.id === 'SUSPENSE')?.dr ?? 0);
   foTotal = (k: 'opening' | 'demanded' | 'received' | 'outstanding' | 'advanceIn') => this.foRows().reduce((s, r) => s + r[k], 0);
