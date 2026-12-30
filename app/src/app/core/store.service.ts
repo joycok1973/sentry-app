@@ -7,6 +7,7 @@ import { newFy, newMaster } from './seed';
 import { buildLines, carryForwardLines } from './ledger-engine';
 import { ParsedStatement } from './statement-parser';
 import { payerKeys, suggest } from './tagging';
+import { VersionService } from './version.service';
 import { fyLabelOf, fyMonths, fyRange, hash, txnFingerprint, uuid } from './utils';
 import { PreparedFile, safeName, toAttachment } from './attach';
 import { SealedToken, kvDel, kvGet, kvSet, openToken, sealToken } from './vault';
@@ -24,6 +25,7 @@ export interface ImportSummary {
 export class Store {
   private cfgSvc = inject(ConfigService);
   private gh = inject(GithubService);
+  private ver = inject(VersionService);
 
   readonly master = signal<Master | null>(null);
   readonly fy = signal<FyData | null>(null);
@@ -302,6 +304,7 @@ export class Store {
 
   // ---------- pending invoices (memo list, not posted to the books) ----------
   async saveInvoice(rec: Invoice, newFiles: PreparedFile[]): Promise<void> {
+    if (await this.ver.outdated()) throw new Error('Update the app before saving');
     const uploaded = [];
     for (const f of newFiles) {   // attachments are uploaded straight to the repo; this needs a connection
       const path = `attachments/inv-${rec.id}/${Date.now()}-${safeName(f.name)}`;
@@ -422,6 +425,7 @@ export class Store {
 
   private async upload() {
     clearTimeout(this.timer);
+    if (await this.ver.outdated()) return;   // an old copy must not write; the changes stay on this device
     this.setSync('saving', '');
     const sent = this.msgs.length;
     const message = [...new Set(this.msgs)].slice(-3).join('; ') || 'Update';

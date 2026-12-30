@@ -26,6 +26,7 @@ jobs:
         run: |
           echo "export const APP_VERSION = '1.0.${{ github.run_number }}';" > src/app/version.ts
           echo "export const APP_BUILT = '$(date -u +%Y-%m-%d)';" >> src/app/version.ts
+          echo '{"version":"1.0.${{ github.run_number }}"}' > public/version.json
         working-directory: app
       - run: npx ng build --base-href "/${{ github.event.repository.name }}/"
         working-directory: app
