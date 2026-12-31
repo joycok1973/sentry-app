@@ -1,6 +1,9 @@
 name: Publish to IIS
 on:
-  workflow_dispatch:          # only when "Run workflow" is pressed
+  push:
+    branches: [main]          # every change that reaches main is published
+    paths-ignore: ['**.md']   # notes alone do not make everyone update
+  workflow_dispatch:          # or when "Run workflow" is pressed
 permissions:
   contents: read
 concurrency:

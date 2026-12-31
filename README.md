@@ -47,8 +47,8 @@ Phones need HTTPS to install the app and use it offline, so put it
 behind IIS or another HTTPS front end for real use.
 
 ## Publish to IIS from GitHub
-**Actions → Publish to IIS → Run workflow** builds the app and server on GitHub, then a runner on the hosting server
-copies them into the site folder. Every publish makes users press **Update**. No ports need opening for this.
+Every push to `main` (except changes to notes only) builds the app and server on GitHub, then a runner on the hosting
+server copies them into the site folder. **Actions → Publish to IIS → Run workflow** does the same by hand. Every publish makes users press **Update**. No ports need opening for this.
 
 On the server, once:
 1. Install IIS and the .NET 8 **Hosting Bundle**.
