@@ -5,7 +5,8 @@
 export async function screenImage(title: string, heading: string): Promise<Blob> {
   const page = document.querySelector<HTMLElement>('.page');
   if (!page) throw new Error('There is nothing to share yet');
-  const width = page.clientWidth;
+  // a table that has to be scrolled sideways on screen is shown whole
+  const width = page.clientWidth + Math.max(0, ...[...page.querySelectorAll('table')].map(t => t.offsetWidth - t.parentElement!.clientWidth));
 
   const copy = page.cloneNode(true) as HTMLElement;
   copyValues(page, copy);
