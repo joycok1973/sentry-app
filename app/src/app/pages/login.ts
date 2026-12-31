@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Store } from '../core/store.service';
 import { APP_VERSION } from '../version';
+import { installApp, installed } from '../core/install';
 
 @Component({
   selector: 'app-login',
@@ -28,6 +29,10 @@ import { APP_VERSION } from '../version';
         <p style="text-align:center"><a (click)="forgot()"><b>Forgot PIN?</b></a></p>
         <p style="text-align:center"><a class="muted" (click)="other()">Use a different account</a></p>
       }
+      @if (!installed()) {
+        <button type="button" class="btn ghost block" style="margin-top:12px" (click)="install()">Install app</button>
+        @if (installHelp()) { <div class="banner ok" role="status" style="margin-top:10px">{{ installHelp() }}</div> }
+      }
       <p style="text-align:center;margin-top:20px"><a class="muted" routerLink="/admin">Platform administrator</a></p>
       <p class="muted" style="text-align:center;font-size:12px;margin-top:24px">Version {{ version }}</p>
     </div>
@@ -38,6 +43,8 @@ export class Login {
   private router = inject(Router);
   saved = signal(''); user = signal(''); password = signal(''); code = signal(localStorage.getItem('code') ?? ''); pin = signal(''); error = signal(''); busy = signal(false);
   version = APP_VERSION;
+  installed = installed; installHelp = signal('');
+  async install() { this.installHelp.set(await installApp()); }
 
   constructor() {
     this.store.sealedUser().then(u => this.saved.set(u ?? ''));
