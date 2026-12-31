@@ -53,7 +53,18 @@ const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'
 export const monthName = (ym: string) => `${MN[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 export const dispDate = (iso: string) => `${iso.slice(8, 10)} ${MN[+iso.slice(5, 7) - 1]} ${iso.slice(2, 4)}`;
 
+let capture: ((rows: (string | number)[][]) => void) | undefined;
+/** Runs a screen's download and returns the rows it would have written, without saving a file. */
+export async function captureCsv(download: () => unknown): Promise<(string | number)[][] | undefined> {
+  let rows: (string | number)[][] | undefined;
+  capture = r => { rows = r; };
+  try { await download(); }
+  finally { capture = undefined; }
+  return rows;
+}
+
 export function downloadCsv(name: string, rows: (string | number)[][]) {
+  if (capture) { capture(rows); return; }
   // text starting like a formula is marked as text for spreadsheets; plain numbers, negative ones too, are left alone
   const safe = (s: string) => /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s) ? `'${s}` : s;
   const esc = (v: string | number) => `"${safe(String(v)).replace(/"/g, '""')}"`;

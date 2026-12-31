@@ -6,6 +6,7 @@ import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { Vendor, VendorContact } from '../core/models';
 import { dispDate, downloadCsv, money, uuid } from '../core/utils';
+import { ShareButtons } from '../core/share-buttons';
 
 const DETAILS = [
   { key: 'address', label: 'Address', type: 'text', max: 1000 },
@@ -22,12 +23,15 @@ interface Line { date: string; text: string; invoice: number; paid: number; bala
  */
 @Component({
   selector: 'app-vendors',
-  imports: [AppBar, Sheet, FormsModule],
+  imports: [AppBar, Sheet, FormsModule, ShareButtons],
   template: `
     <app-bar [title]="statements ? vendor()?.name ?? 'Vendor statements' : 'Vendors'" [back]="true">
       @if (!statements) { <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button> }
+      @if (!statements) { <app-share [csv]="csvRows" [heading]="'Vendors'" /> }
       @if (statements && !vendor()) { <button type="button" class="round-btn" (click)="csvStatements()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button> }
+      @if (statements && !vendor()) { <app-share [csv]="csvStatementsRows" [heading]="'Vendor statements'" /> }
       @if (statements && vendor() && store.vendorPayments()) { <button type="button" class="round-btn" (click)="download()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button> }
+      @if (statements && vendor() && store.vendorPayments()) { <app-share [csv]="downloadRows" [heading]="'Statement of ' + vendor()!.name" /> }
       @if (!statements && store.canEdit()) { <button class="round-btn" (click)="edit('')" aria-label="Add vendor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button> }
     </app-bar>
     <div class="page">
@@ -137,6 +141,9 @@ interface Line { date: string; text: string; invoice: number; paid: number; bala
   `,
 })
 export class Vendors {
+  csvRows = () => this.csv();
+  csvStatementsRows = () => this.csvStatements();
+  downloadRows = () => this.download();
   store = inject(Store);
   private router = inject(Router);
   statements = !!inject(ActivatedRoute).snapshot.data['statements'];

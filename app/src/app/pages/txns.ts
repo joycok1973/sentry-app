@@ -6,6 +6,7 @@ import { Store } from '../core/store.service';
 import { payerKeys, payerLabel, payerName } from '../core/tagging';
 import { dispDate, downloadCsv, money, monthName, paiseToRupees, rupeesToPaise } from '../core/utils';
 import { BankTxn } from '../core/models';
+import { ShareButtons } from '../core/share-buttons';
 
 interface Row {
   kind: 'bank' | 'manual'; id: string; date: string; text: string; amount: number;
@@ -14,10 +15,11 @@ interface Row {
 
 @Component({
   selector: 'app-txns',
-  imports: [AppBar, Sheet, FormsModule, RouterLink],
+  imports: [AppBar, Sheet, FormsModule, RouterLink, ShareButtons],
   template: `
     <app-bar title="Entries">
       <button type="button" class="round-btn" (click)="download()" aria-label="Download CSV" title="Download the entries shown"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      <app-share [csv]="shareRows" [heading]="'Entries'" />
       @if (store.canEdit()) { <a class="round-btn" routerLink="/entry" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a> }
     </app-bar>
     <div class="page">
@@ -189,6 +191,7 @@ interface Row {
   `,
 })
 export class Txns {
+  shareRows = () => this.download();
   store = inject(Store);
   private router = inject(Router);
   filters = [{ k: 'all', l: 'All' }, { k: 'untagged', l: 'To tag' }, { k: 'tagged', l: 'Tagged' }];

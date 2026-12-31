@@ -3,24 +3,24 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ReportNav, ReportTab } from '../core/report-nav';
 import { StmtRow } from '../core/statement';
-import { tableImage } from '../core/table-image';
+import { Card, CardLine, cardsText } from '../core/cards-text';
 import { AppBar, Sheet } from '../ui';
 import { ApiService } from '../core/api.service';
 import { Ledger } from './ledger';
 import { Store } from '../core/store.service';
 import { balanceSheet, flatOutstanding, incomeExpenditure, trialBalance } from '../core/ledger-engine';
 import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils';
+import { ShareButtons } from '../core/share-buttons';
 
 
 @Component({
   selector: 'app-reports',
-  imports: [AppBar, FormsModule, RouterLink, Ledger, Sheet],
+  imports: [AppBar, FormsModule, RouterLink, Ledger, Sheet, ShareButtons],
   template: `
     <app-bar title="Reports" [backFn]="nav.canBack() ? stepBack : undefined">
       <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
       <button type="button" class="round-btn" (click)="print()" aria-label="Print" title="Print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 18H4v-7a2 2 0 012-2h12a2 2 0 012 2v7h-3M7 14h10v6H7z"/></svg></button>
-      @if (tab()==='fo') { <button type="button" class="round-btn" (click)="share()" aria-label="Share" title="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 10.6l6.8-4M8.6 13.4l6.8 4M9 12a3 3 0 11-6 0 3 3 0 016 0zM21 5a3 3 0 11-6 0 3 3 0 016 0zM21 19a3 3 0 11-6 0 3 3 0 016 0z"/></svg></button> }
-      @if (tab()==='fo') { <button type="button" class="round-btn" (click)="copy()" aria-label="Copy" [title]="copied() ? 'Copied' : 'Copy'"><svg viewBox="0 0 24 24" aria-hidden="true">@if (copied()) { <svg:path d="M5 13l4 4L19 7"/> } @else { <svg:path d="M9 9h10v11H9zM5 15V4h10"/> }</svg></button> }
+      <app-share [csv]="shareRows" [heading]="heading()" [text]="ownText()" />
     </app-bar>
     <div class="page">
       <div class="row-btns" style="margin-bottom:8px;align-items:center">
@@ -189,28 +189,40 @@ export class Reports {
   suspense = computed(() => this.store.lines().filter(l => l.ledgerId === 'SUSPENSE' && l.date <= this.to()).reduce((s, l) => s + l.dr + l.cr, 0));
   foTotal = (k: 'opening' | 'demanded' | 'received' | 'outstanding' | 'advanceIn') => this.foRows().reduce((s, r) => s + r[k], 0);
 
-  // ---------- sharing what Flats Due shows ----------
-  private preparing = false;
-  /**
-   * The table on screen. A phone or tablet hands a picture of it to its share list; a computer opens WhatsApp with it
-   * typed in as text (a link cannot carry a picture), leaving only the contact to choose.
-   */
-  async share() {
-    if (!this.handheld()) { window.open(`https://wa.me/?text=${encodeURIComponent(this.shareText())}`, '_blank', 'noopener'); return; }
-    if (this.preparing) return;
-    this.preparing = true;
-    try {
-      const title = `Flat dues as at ${monthName(this.upto())}`;
-      const picture = await this.picture();
-      await this.send(new File([picture], `flat-dues-${this.upto()}.png`, { type: 'image/png' }), `${this.store.cfg().appTitle}: ${title}`);
-    } catch (e) { alert(e instanceof Error ? e.message : 'Could not share'); }
-    finally { this.preparing = false; }
+  // ---------- sharing: the tab on screen ----------
+  shareRows = () => this.csv();
+  private flatText = () => this.shareText();
+  private cardText = () => cardsText(this.cardTitle(), this.heading(), this.cards());
+  /** Tabs that are not a plain table write their message as the screen is laid out; the others use the CSV rows. */
+  ownText() { const t = this.tab(); return t === 'fo' ? this.flatText : t === 'bs' || t === 'pl' ? this.cardText : undefined; }
+  private cardTitle() { return `${this.store.cfg().appTitle} · ${this.store.fyLabel()}`; }
+  private cards(): Card[] {
+    const amount = (label: string, p: number): CardLine => ({ label, value: this.fmt(p) });
+    const total = (label: string, p: number): CardLine => ({ label, value: this.fmt(p), kind: 'total' });
+    if (this.tab() === 'pl') {
+      const p = this.pl(), surplus = p.surplus >= 0;
+      return [
+        { heading: 'Income', lines: [...p.income.flatMap(g => g.rows.map(r => amount(r.ledger.name, r.amount))), total('Total income', p.totalIncome)] },
+        { heading: 'Expenditure', lines: [...p.expense.flatMap(g => g.rows.map(r => amount(r.ledger.name, r.amount))), total('Total expenditure', p.totalExpense)] },
+        { lines: [{ label: surplus ? 'Surplus' : 'Deficit', value: this.fmt(Math.abs(p.surplus)), kind: 'total' }] },
+      ];
+    }
+    const b = this.bs();
+    const groups = (list: typeof b.assets) => list.flatMap(g => [{ label: g.name, kind: 'group' } as CardLine, ...g.rows.map(r => amount(r.ledger.name, r.amount))]);
+    return [
+      { heading: 'Liabilities & Funds', lines: [...groups(b.liabilities), amount('Surplus / (deficit) for the year', b.surplus), total('Total', b.totalLiabilities)] },
+      { heading: 'Assets', lines: [...groups(b.assets), total('Total', b.totalAssets)] },
+    ];
   }
-  /** Phones and tablets; an iPad calls itself a Mac but has a touch screen. */
-  private handheld() {
-    const ua = navigator.userAgent;
-    return !!(navigator as { userAgentData?: { mobile?: boolean } }).userAgentData?.mobile
-      || /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  heading() {
+    const to = monthName(this.upto());
+    switch (this.tab()) {
+      case 'ledger': return `Statement: ${this.nav.lgFlat() ? 'flat ' + this.nav.lgFlat() : this.store.ledgerName(this.nav.lgLedger())}`;
+      case 'tb': return `Trial balance to ${to}`;
+      case 'pl': return `Income and expenditure to ${to}`;
+      case 'bs': return `Balance sheet as at ${to}`;
+      default: return `Flat dues as at ${to}`;
+    }
   }
   /** The same table in fixed-width letters, which WhatsApp keeps in columns between ``` marks. */
   private shareText() {
@@ -220,49 +232,6 @@ export class Reports {
       r.outstanding < 0 ? 'Adv ' + this.f0(-r.outstanding) : this.f0(r.outstanding)));
     return [`*${this.store.cfg().appTitle}*`, `Flat dues as at ${monthName(this.upto())}`, '```', line('Flat', 'Billed', 'Paid', 'Due'), ...rows,
       line('Total', this.f0(billed), this.f0(this.foTotal('received') + this.foTotal('advanceIn')), this.f0(this.foTotal('outstanding'))), '```'].join('\n');
-  }
-  copied = signal(false);
-  /** The table on screen as a picture. */
-  private picture(): Promise<Blob> {
-    const rows = this.foRows(), owners = rows.some(r => r.flat.ownerName);
-    const billed = this.foTotal('opening') + this.foTotal('advanceIn') + this.foTotal('demanded');
-    return tableImage({
-      title: this.store.cfg().appTitle, subtitle: `Flat dues as at ${monthName(this.upto())}`,
-      columns: [{ head: 'Flat', width: 90 }, ...(owners ? [{ head: 'Owner', width: 180 }] : []),
-        { head: 'Billed', width: 120, right: true }, { head: 'Paid', width: 120, right: true }, { head: 'Due', width: 120, right: true }],
-      rows: rows.map(r => [{ text: r.flat.flatNo }, ...(owners ? [{ text: r.flat.ownerName || '—' }] : []),
-        { text: this.f0(r.opening + r.advanceIn + r.demanded) }, { text: this.f0(r.received + r.advanceIn) },
-        r.outstanding > 0 ? { text: this.f0(r.outstanding), note: `${r.monthsDue.toFixed(1)} mo`, color: '--out' }
-          : { text: r.outstanding < 0 ? 'Adv ' + this.f0(-r.outstanding) : this.f0(0) }]),
-      total: [{ text: 'Total' }, ...(owners ? [{ text: '' }] : []), { text: this.f0(billed) },
-        { text: this.f0(this.foTotal('received') + this.foTotal('advanceIn')) }, { text: this.f0(this.foTotal('outstanding')) }],
-    });
-  }
-  /** Puts the picture of the table on the clipboard, to paste anywhere that takes pictures. */
-  async copy() {
-    try {
-      // the picture is handed over while still being made, so the browser still counts this as the user's click
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': this.picture() })]);
-      this.copied.set(true);
-      setTimeout(() => this.copied.set(false), 2000);
-    } catch {   // an older browser, or a page without HTTPS
-      this.save(new File([await this.picture()], `flat-dues-${this.upto()}.png`, { type: 'image/png' }));
-      alert('This browser cannot copy pictures, so it was saved to Downloads instead.');
-    }
-  }
-  private save(file: File) {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(file); a.download = file.name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  }
-  private async send(file: File, title: string) {
-    if (navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file], title }); return; }
-      catch (e) { if ((e as Error).name === 'AbortError') return; }   // closed without choosing
-    }
-    // no share list here (an older browser, or a page without HTTPS): save the picture instead
-    this.save(file);
-    alert('This device cannot share from here, so the picture was saved to Downloads. Attach it in WhatsApp or email.');
   }
 
   private api = inject(ApiService);

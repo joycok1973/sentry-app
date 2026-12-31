@@ -140,3 +140,10 @@ a { cursor: pointer; }
 
 /* a narrow phone with header buttons: keep the initial only, so the title is not cut off */
 @media (max-width: 420px) { .appbar:has(.round-btn) .who { padding: 4px; } .appbar:has(.round-btn) .who .nm { display: none; } }
+/* with Share and Copy there are up to five round buttons: smaller on a phone, so the title still shows */
+@media (max-width: 520px) {
+  .appbar:has(app-share) { gap: 5px; padding-left: 8px; padding-right: 8px; }
+  .appbar:has(app-share) .back-btn, .appbar:has(app-share) .round-btn { width: 38px; height: 38px; }
+  .appbar:has(app-share) .back-btn svg, .appbar:has(app-share) .round-btn svg { width: 22px; height: 22px; }
+  .appbar:has(app-share) .who { display: none; }
+}

@@ -5,16 +5,18 @@ import { AppBar } from '../ui';
 import { ApiService, DuesReport } from '../core/api.service';
 import { Store } from '../core/store.service';
 import { dispDate, downloadCsv, money } from '../core/utils';
+import { ShareButtons } from '../core/share-buttons';
 
 /** Flat dues reports saved earlier: the list, or one of them (?id=). They show what was saved, not today's books. */
 @Component({
   selector: 'app-saved-dues',
-  imports: [AppBar],
+  imports: [AppBar, ShareButtons],
   template: `
     <app-bar [title]="id() ? 'Saved report' : 'Saved reports'">
       @if (report(); as r) {
         <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
         <button type="button" class="round-btn" (click)="print()" aria-label="Print" title="Print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 18H4v-7a2 2 0 012-2h12a2 2 0 012 2v7h-3M7 14h10v6H7z"/></svg></button>
+      <app-share [csv]="shareRows" [heading]="'Flat dues as on ' + day(r.asOn)" />
       }
     </app-bar>
     <div class="page">
@@ -51,6 +53,7 @@ import { dispDate, downloadCsv, money } from '../core/utils';
   `,
 })
 export class SavedDues {
+  shareRows = () => this.csv();
   store = inject(Store);
   private api = inject(ApiService);
   private router = inject(Router);

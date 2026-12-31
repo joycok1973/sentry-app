@@ -5,14 +5,16 @@ import { Store } from '../core/store.service';
 import { buildStatement, markPending, pendingBreakdown } from '../core/statement';
 import { downloadCsv, money } from '../core/utils';
 import { StatementView } from './statement-view';
+import { ShareButtons } from '../core/share-buttons';
 
 @Component({
   selector: 'app-flat-detail',
-  imports: [AppBar, RouterLink, StatementView],
+  imports: [AppBar, RouterLink, StatementView, ShareButtons],
   template: `
     <app-bar [title]="'Flat ' + no" [back]="true">
       <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
       <button type="button" class="round-btn" (click)="print()" aria-label="Print" title="Print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 18H4v-7a2 2 0 012-2h12a2 2 0 012 2v7h-3M7 14h10v6H7z"/></svg></button>
+      <app-share [csv]="shareRows" [heading]="'Flat ' + no + ' statement'" />
     </app-bar>
     <div class="page">
       @if (flat(); as f) {
@@ -31,6 +33,7 @@ import { StatementView } from './statement-view';
   `,
 })
 export class FlatDetail {
+  shareRows = () => this.csv();
   store = inject(Store);
   no = inject(ActivatedRoute).snapshot.paramMap.get('no')!;
   fmt = money; abs = Math.abs;

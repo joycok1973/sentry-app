@@ -4,14 +4,16 @@ import { ActivatedRoute } from '@angular/router';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { money, paiseToRupees, rupeesToPaise, downloadCsv } from '../core/utils';
+import { ShareButtons } from '../core/share-buttons';
 
 /** One opening figure per flat: what it owed, or had paid in advance, at the start of the year. */
 @Component({
   selector: 'app-old-dues',
-  imports: [AppBar, Sheet, FormsModule],
+  imports: [AppBar, Sheet, FormsModule, ShareButtons],
   template: `
     <app-bar title="Pending MMC (Opening)" [back]="true">
       <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      <app-share [csv]="shareRows" [heading]="'Pending MMC (opening)'" />
       @if (store.canEdit()) { <button class="round-btn" (click)="add()" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button> }
     </app-bar>
     <div class="page">
@@ -72,6 +74,7 @@ import { money, paiseToRupees, rupeesToPaise, downloadCsv } from '../core/utils'
   `,
 })
 export class OldDues {
+  shareRows = () => this.csv();
   store = inject(Store);
   fmt = money; abs = Math.abs;
   msg = signal(''); query = signal('');

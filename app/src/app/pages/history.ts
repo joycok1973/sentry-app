@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { AppBar } from '../ui';
 import { ApiService, Change, SaveGroup } from '../core/api.service';
 import { downloadCsv } from '../core/utils';
+import { ShareButtons } from '../core/share-buttons';
 
 /** One record in one save, with the fields that changed on it. */
 interface Entry { area: string; action: Change['action']; item: string; fy?: string; fields: Change[]; }
@@ -12,10 +13,11 @@ const PAGE = 30, FIRST = 4;
 /** Who changed what, and when: read from the server's change log, only when this screen is opened. */
 @Component({
   selector: 'app-history',
-  imports: [AppBar, FormsModule],
+  imports: [AppBar, FormsModule, ShareButtons],
   template: `
     <app-bar title="History" [back]="true">
       <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      <app-share [csv]="shareRows" [heading]="'History'" />
     </app-bar>
     <div class="page">
       <label class="f">Search<input type="search" placeholder="Flat, name, amount…" [ngModel]="q()" (ngModelChange)="search($event)"></label>
@@ -70,6 +72,7 @@ const PAGE = 30, FIRST = 4;
   `,
 })
 export class History {
+  shareRows = () => this.csv();
   private api = inject(ApiService);
   readonly first = FIRST;
   cards = signal<Card[]>([]); busy = signal(false); more = signal(false); error = signal('');

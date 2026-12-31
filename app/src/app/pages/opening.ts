@@ -4,13 +4,15 @@ import { Router } from '@angular/router';
 import { AppBar } from '../ui';
 import { Store } from '../core/store.service';
 import { money, paiseToRupees, rupeesToPaise, downloadCsv } from '../core/utils';
+import { ShareButtons } from '../core/share-buttons';
 
 @Component({
   selector: 'app-opening',
-  imports: [AppBar, FormsModule],
+  imports: [AppBar, FormsModule, ShareButtons],
   template: `
     <app-bar title="Opening balances" [back]="true">
       <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      <app-share [csv]="shareRows" [heading]="'Opening balances'" />
     </app-bar>
     <div class="page">
       <div class="banner">Balances at the start of <b>{{ store.fyLabel() }}</b> ({{ store.range().from }}). Enter positive amounts as <b>Debit</b> (assets) or <b>Credit</b> (liabilities / funds).
@@ -33,6 +35,7 @@ import { money, paiseToRupees, rupeesToPaise, downloadCsv } from '../core/utils'
   `,
 })
 export class Opening {
+  shareRows = () => this.csv();
   store = inject(Store);
   private router = inject(Router);
   fmt = money;

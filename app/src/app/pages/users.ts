@@ -5,6 +5,7 @@ import { AppBar, Sheet } from '../ui';
 import { ApiService, Role } from '../core/api.service';
 import { Store } from '../core/store.service';
 import { downloadCsv } from '../core/utils';
+import { ShareButtons } from '../core/share-buttons';
 
 interface Row { user: string; role: Role; }
 const LABEL: Record<Role, string> = { admin: 'Admin', write: 'Editor', read: 'Viewer' };
@@ -12,10 +13,11 @@ const LABEL: Record<Role, string> = { admin: 'Admin', write: 'Editor', read: 'Vi
 /** Add, change and remove the people of this association. Admins only. */
 @Component({
   selector: 'app-users',
-  imports: [AppBar, Sheet, FormsModule],
+  imports: [AppBar, Sheet, FormsModule, ShareButtons],
   template: `
     <app-bar title="Users" [back]="true">
       <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      <app-share [csv]="shareRows" [heading]="'Users'" />
       <button class="round-btn" (click)="edit(null)" aria-label="Add user"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     </app-bar>
     <div class="page">
@@ -52,6 +54,7 @@ const LABEL: Record<Role, string> = { admin: 'Admin', write: 'Editor', read: 'Vi
   `,
 })
 export class Users {
+  shareRows = () => this.csv();
   private api = inject(ApiService);
   private store = inject(Store);
   private router = inject(Router);

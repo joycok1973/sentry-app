@@ -8,13 +8,15 @@ import { downloadCsv } from '../core/utils';
 const TYPES: { v: LedgerType; l: string }[] = [
   { v: 'income', l: 'Income' }, { v: 'expense', l: 'Expense' }, { v: 'asset', l: 'Asset' }, { v: 'liability', l: 'Liability' }, { v: 'fund', l: 'Fund' },
 ];
+import { ShareButtons } from '../core/share-buttons';
 
 @Component({
   selector: 'app-ledgers',
-  imports: [AppBar, Sheet, FormsModule],
+  imports: [AppBar, Sheet, FormsModule, ShareButtons],
   template: `
     <app-bar title="Account heads" [back]="true">
       <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      <app-share [csv]="shareRows" [heading]="'Account heads'" />
       @if (store.canEdit()) { <button class="round-btn" (click)="edit(null)" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button> }
     </app-bar>
     <div class="page"><div class="cols2w">
@@ -46,6 +48,7 @@ const TYPES: { v: LedgerType; l: string }[] = [
   `,
 })
 export class Ledgers {
+  shareRows = () => this.csv();
   store = inject(Store);
   types = TYPES;
   form = signal<Ledger | { id: '' } | null>(null);
