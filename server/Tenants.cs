@@ -14,7 +14,7 @@ public sealed class Tenants(Func<string> settings, string platformDatabase)
     public async Task<SqlConnection> Open(Tenant t)
     {
         var db = await Sql.Open(For(t.Database));
-        try { await Years.Ensure(db); await Vendors.Ensure(db); await History.Ensure(db); }
+        try { await Years.Ensure(db); await Vendors.Ensure(db); await History.Ensure(db); await DuesReports.Ensure(db); }
         catch { await db.DisposeAsync(); throw; }
         return db;
     }

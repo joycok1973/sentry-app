@@ -94,6 +94,15 @@ app.MapPut("/api/years/{fy}", (HttpRequest r, string fy, YearBody b) => As(r, fa
     return Results.Ok(new { });
 }));
 
+// ---------- saved flat dues reports: anyone reads, writers save, admins delete ----------
+app.MapGet("/api/dues-reports", (HttpRequest r) => As(r, false, async (db, _) => Results.Ok(await DuesReports.List(db))));
+app.MapGet("/api/dues-reports/{id:int}", (HttpRequest r, int id) => As(r, false, async (db, _) =>
+    await DuesReports.Get(db, id) is { } report ? Results.Ok(report) : Results.NotFound(new { error = "This report is no longer there" })));
+app.MapPost("/api/dues-reports", (HttpRequest r, DuesBody b) => As(r, true, async (db, who) => Results.Ok(new { id = await DuesReports.Save(db, who.User, b) })));
+app.MapDelete("/api/dues-reports/{id:int}", (HttpRequest r, int id) => As(r, false, async (db, who) =>
+    who.Role != "admin" ? Results.StatusCode(403)
+    : await DuesReports.Delete(db, who.User, id) ? Results.Ok(new { }) : Results.NotFound(new { error = "This report is no longer there" })));
+
 // ---------- users of the signed-in association: admins only ----------
 Task<IResult> AsAdmin(HttpRequest request, Func<SqlConnection, SignedIn, Task<IResult>> work) =>
     As(request, false, async (db, who) => who.Role == "admin" ? await work(db, who) : Results.StatusCode(403));

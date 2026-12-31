@@ -17,10 +17,13 @@ public static class Backup
         await using (var cmd = Sql.Command(db, tx, "SELECT Path,Content FROM [StoredFile]"))
         await using (var r = await cmd.ExecuteReaderAsync())
             while (await r.ReadAsync()) files[r.GetString(0)] = Convert.ToBase64String((byte[])r[1]);
+        var reports = new JsonArray();
+        foreach (var head in await DuesReports.List(db, tx))
+            reports.Add((JsonNode?)await DuesReports.Get(db, (int)head!["id"]!, tx));
         return new JsonObject
         {
             ["format"] = Format, ["version"] = 1, ["code"] = code, ["takenAt"] = DateTime.UtcNow.ToString("o"),
-            ["docs"] = docs, ["files"] = files,
+            ["docs"] = docs, ["files"] = files, ["duesReports"] = reports,
         };
     }
 
@@ -80,6 +83,7 @@ public static class Backup
                 await Sql.Run(db, tx, "DELETE FROM [StoredFile] WHERE Path=@p", ("@p", path));
                 await Sql.Run(db, tx, "INSERT INTO [StoredFile] (Path,Content) VALUES (@p,@c)", ("@p", path), ("@c", Convert.FromBase64String((string)content!)));
             }
+            if (backup["duesReports"] is JsonArray reports) await DuesReports.Restore(db, tx, reports);
             await tx.CommitAsync();
         }
         catch (Exception e) when (e is InvalidOperationException or FormatException or OverflowException or KeyNotFoundException or ArgumentException or SqlException)

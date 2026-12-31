@@ -34,6 +34,7 @@ export const routes: Routes = [
       { path: 'old-dues', loadComponent: () => import('./pages/old-dues').then(m => m.OldDues) },
       { path: 'vendors', loadComponent: () => import('./pages/vendors').then(m => m.Vendors) },
       { path: 'vendor-statements', data: { statements: true }, loadComponent: () => import('./pages/vendors').then(m => m.Vendors) },
+      { path: 'saved-dues', loadComponent: () => import('./pages/saved-dues').then(m => m.SavedDues) },
       { path: 'invoices', loadComponent: () => import('./pages/invoices').then(m => m.Invoices) },
       { path: 'statement', redirectTo: 'reports' },
       { path: 'flats/:no', loadComponent: () => import('./pages/flat-detail').then(m => m.FlatDetail) },

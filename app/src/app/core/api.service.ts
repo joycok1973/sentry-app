@@ -16,6 +16,10 @@ export interface Tenant { code: string; name: string; database: string; active: 
 /** The app's own server (server/), which keeps the books in SQL Server. */
 export interface FinYear { fy: string; start: string; end: string; status: 'open' | 'closed'; closedBy?: string; }
 
+/** Money in paise. `due` is negative for a flat that has paid in advance. */
+export interface DuesRow { flatNo: string; owner: string; billed: number; paid: number; due: number; monthsDue: number; }
+export interface DuesReport { id: number; asOn: string; fy: string; savedAt: string; savedBy: string; flats: number; owing: number; due: number; advance: number; rows?: DuesRow[]; }
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private ver = inject(VersionService);
@@ -69,6 +73,12 @@ export class ApiService {
   setYearStatus(fy: string, status: 'open' | 'closed') {
     return this.json(`years/${encodeURIComponent(fy)}`, { method: 'PUT', body: JSON.stringify({ status }) });
   }
+
+  // ---------- saved flat dues reports ----------
+  duesReports() { return this.json<DuesReport[]>('dues-reports'); }
+  duesReport(id: number) { return this.json<DuesReport>(`dues-reports/${id}`); }
+  saveDuesReport(asOn: string, fy: string, rows: DuesRow[]) { return this.json<{ id: number }>('dues-reports', { method: 'POST', body: JSON.stringify({ asOn, fy, rows }) }); }
+  deleteDuesReport(id: number) { return this.json(`dues-reports/${id}`, { method: 'DELETE' }); }
 
   // ---------- users of this association (admins only) ----------
   users() { return this.json<{ user: string; role: Role }[]>('users'); }

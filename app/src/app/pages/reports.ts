@@ -3,7 +3,9 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ReportNav, ReportTab } from '../core/report-nav';
 import { StmtRow } from '../core/statement';
-import { AppBar } from '../ui';
+import { tableImage } from '../core/table-image';
+import { AppBar, Sheet } from '../ui';
+import { ApiService } from '../core/api.service';
 import { Ledger } from './ledger';
 import { Store } from '../core/store.service';
 import { balanceSheet, flatOutstanding, incomeExpenditure, trialBalance } from '../core/ledger-engine';
@@ -12,11 +14,13 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
 
 @Component({
   selector: 'app-reports',
-  imports: [AppBar, FormsModule, RouterLink, Ledger],
+  imports: [AppBar, FormsModule, RouterLink, Ledger, Sheet],
   template: `
     <app-bar title="Reports" [backFn]="nav.canBack() ? stepBack : undefined">
       <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
       <button type="button" class="round-btn" (click)="print()" aria-label="Print" title="Print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 18H4v-7a2 2 0 012-2h12a2 2 0 012 2v7h-3M7 14h10v6H7z"/></svg></button>
+      @if (tab()==='fo') { <button type="button" class="round-btn" (click)="share()" aria-label="Share" title="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 10.6l6.8-4M8.6 13.4l6.8 4M9 12a3 3 0 11-6 0 3 3 0 016 0zM21 5a3 3 0 11-6 0 3 3 0 016 0zM21 19a3 3 0 11-6 0 3 3 0 016 0z"/></svg></button> }
+      @if (tab()==='fo') { <button type="button" class="round-btn" (click)="copy()" aria-label="Copy" [title]="copied() ? 'Copied' : 'Copy'"><svg viewBox="0 0 24 24" aria-hidden="true">@if (copied()) { <svg:path d="M5 13l4 4L19 7"/> } @else { <svg:path d="M9 9h10v11H9zM5 15V4h10"/> }</svg></button> }
     </app-bar>
     <div class="page">
       <div class="row-btns" style="margin-bottom:8px;align-items:center">
@@ -107,10 +111,23 @@ import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils
                 <td class="num">{{ f0(foTotal('received') + foTotal('advanceIn')) }}</td><td class="num">{{ f0(foTotal('outstanding')) }}</td></tr>
             </tbody></table>
           </div>
+          <div class="row-btns bottom-bar">
+            @if (store.perm() !== 'read') { <button type="button" class="btn" (click)="askSave()">Save report</button> }
+            <a class="btn ghost" routerLink="/saved-dues">Saved reports</a>
+          </div>
         }
       }
       }
     </div>
+    @if (saving()) {
+      <app-sheet (closed)="saving.set(false)">
+        <h2 style="font-size:17px;margin-bottom:8px">Save flat dues report</h2>
+        <p class="muted">Every flat's dues are stored as they stand on this date. Later changes to the books do not alter the saved report.</p>
+        <label class="f">As on<input type="date" [min]="store.range().from" [max]="lastDay()" [ngModel]="asOn()" (ngModelChange)="asOn.set($event)"></label>
+        @if (saveError()) { <div class="banner err">{{ saveError() }}</div> }
+        <button type="button" class="btn block" [disabled]="busy() || !dateOk()" (click)="saveReport()">Save</button>
+      </app-sheet>
+    }
   `,
 })
 export class Reports {
@@ -171,6 +188,104 @@ export class Reports {
   /** Everything still untagged, received and paid added together: netting them could hide both. */
   suspense = computed(() => this.store.lines().filter(l => l.ledgerId === 'SUSPENSE' && l.date <= this.to()).reduce((s, l) => s + l.dr + l.cr, 0));
   foTotal = (k: 'opening' | 'demanded' | 'received' | 'outstanding' | 'advanceIn') => this.foRows().reduce((s, r) => s + r[k], 0);
+
+  // ---------- sharing what Flats Due shows ----------
+  private preparing = false;
+  /**
+   * The table on screen. A phone or tablet hands a picture of it to its share list; a computer opens WhatsApp with it
+   * typed in as text (a link cannot carry a picture), leaving only the contact to choose.
+   */
+  async share() {
+    if (!this.handheld()) { window.open(`https://wa.me/?text=${encodeURIComponent(this.shareText())}`, '_blank', 'noopener'); return; }
+    if (this.preparing) return;
+    this.preparing = true;
+    try {
+      const title = `Flat dues as at ${monthName(this.upto())}`;
+      const picture = await this.picture();
+      await this.send(new File([picture], `flat-dues-${this.upto()}.png`, { type: 'image/png' }), `${this.store.cfg().appTitle}: ${title}`);
+    } catch (e) { alert(e instanceof Error ? e.message : 'Could not share'); }
+    finally { this.preparing = false; }
+  }
+  /** Phones and tablets; an iPad calls itself a Mac but has a touch screen. */
+  private handheld() {
+    const ua = navigator.userAgent;
+    return !!(navigator as { userAgentData?: { mobile?: boolean } }).userAgentData?.mobile
+      || /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  }
+  /** The same table in fixed-width letters, which WhatsApp keeps in columns between ``` marks. */
+  private shareText() {
+    const line = (flat: string, billed: string, paid: string, due: string) => flat.padEnd(6) + billed.padStart(9) + paid.padStart(9) + due.padStart(9);
+    const billed = this.foTotal('opening') + this.foTotal('advanceIn') + this.foTotal('demanded');
+    const rows = this.foRows().map(r => line(r.flat.flatNo, this.f0(r.opening + r.advanceIn + r.demanded), this.f0(r.received + r.advanceIn),
+      r.outstanding < 0 ? 'Adv ' + this.f0(-r.outstanding) : this.f0(r.outstanding)));
+    return [`*${this.store.cfg().appTitle}*`, `Flat dues as at ${monthName(this.upto())}`, '```', line('Flat', 'Billed', 'Paid', 'Due'), ...rows,
+      line('Total', this.f0(billed), this.f0(this.foTotal('received') + this.foTotal('advanceIn')), this.f0(this.foTotal('outstanding'))), '```'].join('\n');
+  }
+  copied = signal(false);
+  /** The table on screen as a picture. */
+  private picture(): Promise<Blob> {
+    const rows = this.foRows(), owners = rows.some(r => r.flat.ownerName);
+    const billed = this.foTotal('opening') + this.foTotal('advanceIn') + this.foTotal('demanded');
+    return tableImage({
+      title: this.store.cfg().appTitle, subtitle: `Flat dues as at ${monthName(this.upto())}`,
+      columns: [{ head: 'Flat', width: 90 }, ...(owners ? [{ head: 'Owner', width: 180 }] : []),
+        { head: 'Billed', width: 120, right: true }, { head: 'Paid', width: 120, right: true }, { head: 'Due', width: 120, right: true }],
+      rows: rows.map(r => [{ text: r.flat.flatNo }, ...(owners ? [{ text: r.flat.ownerName || '—' }] : []),
+        { text: this.f0(r.opening + r.advanceIn + r.demanded) }, { text: this.f0(r.received + r.advanceIn) },
+        r.outstanding > 0 ? { text: this.f0(r.outstanding), note: `${r.monthsDue.toFixed(1)} mo`, color: '--out' }
+          : { text: r.outstanding < 0 ? 'Adv ' + this.f0(-r.outstanding) : this.f0(0) }]),
+      total: [{ text: 'Total' }, ...(owners ? [{ text: '' }] : []), { text: this.f0(billed) },
+        { text: this.f0(this.foTotal('received') + this.foTotal('advanceIn')) }, { text: this.f0(this.foTotal('outstanding')) }],
+    });
+  }
+  /** Puts the picture of the table on the clipboard, to paste anywhere that takes pictures. */
+  async copy() {
+    try {
+      // the picture is handed over while still being made, so the browser still counts this as the user's click
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': this.picture() })]);
+      this.copied.set(true);
+      setTimeout(() => this.copied.set(false), 2000);
+    } catch {   // an older browser, or a page without HTTPS
+      this.save(new File([await this.picture()], `flat-dues-${this.upto()}.png`, { type: 'image/png' }));
+      alert('This browser cannot copy pictures, so it was saved to Downloads instead.');
+    }
+  }
+  private save(file: File) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  private async send(file: File, title: string) {
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title }); return; }
+      catch (e) { if ((e as Error).name === 'AbortError') return; }   // closed without choosing
+    }
+    // no share list here (an older browser, or a page without HTTPS): save the picture instead
+    this.save(file);
+    alert('This device cannot share from here, so the picture was saved to Downloads. Attach it in WhatsApp or email.');
+  }
+
+  private api = inject(ApiService);
+  saving = signal(false); asOn = signal(''); busy = signal(false); saveError = signal('');
+  /** Today, or the last day of an earlier year. */
+  lastDay() { const t = todayIso(), r = this.store.range(); return t > r.to ? r.to : t < r.from ? r.from : t; }
+  dateOk() { return this.asOn() >= this.store.range().from && this.asOn() <= this.lastDay(); }
+  askSave() { this.asOn.set(this.lastDay()); this.saveError.set(''); this.saving.set(true); }
+  async saveReport() {
+    if (this.busy() || !this.dateOk()) return;
+    this.busy.set(true); this.saveError.set('');
+    try {
+      await this.store.flush();   // what is still on its way to the server belongs in the report
+      const rows = flatOutstanding(this.store.master()!, this.store.lines(), this.asOn()).map(r => ({
+        flatNo: r.flat.flatNo, owner: r.flat.ownerName ?? '', billed: r.opening + r.advanceIn + r.demanded, paid: r.received + r.advanceIn,
+        due: r.outstanding, monthsDue: Math.round(r.monthsDue * 100) / 100 }));
+      if (!rows.length) throw new Error('There are no flats to save');
+      const { id } = await this.api.saveDuesReport(this.asOn(), this.store.fyLabel(), rows);
+      this.saving.set(false);
+      this.router.navigate(['/saved-dues'], { queryParams: { id } });
+    } catch (e) { this.saveError.set(e instanceof Error ? e.message : 'Could not save'); }
+    finally { this.busy.set(false); }
+  }
 
   private ledgerView = viewChild(Ledger);
   print() { window.print(); }
