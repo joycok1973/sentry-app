@@ -55,8 +55,8 @@ button { font: inherit; color: inherit; }
 .btn.danger { background: var(--out); color: #fff; } .btn.small { min-height: 36px; padding: 0 12px; font-size: 14px; border-radius: 10px; }
 .btn:disabled { opacity: .5; }
 .row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
-/* actions that stay in reach at the foot of the screen, clear of the tab bar and its raised Upload button */
-.bottom-bar { position: sticky; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + 18px); z-index: 5; padding: 8px 0; background: var(--bg); }
+/* actions at the foot of a report: they scroll with it */
+.bottom-bar { padding: 0 0 8px; }
 .bottom-bar > .btn { flex: 1; background-color: var(--card); }
 .bottom-bar > .btn:not(.ghost) { background-color: var(--brand); }
 
