@@ -28,7 +28,7 @@ import { ShareButtons } from '../core/share-buttons';
           <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" [checked]="pendingOnly()" (change)="pendingOnly.set(!pendingOnly())"> Pending only</label>
           @if (store.perm() === 'admin') { <button type="button" class="btn small danger" (click)="remove(r)">Delete report</button> }
         </div>
-        <div class="card"><table class="tbl">
+        <div class="card"><table class="tbl lined">
           <thead><tr><th>Flat</th><th class="hide-m">Owner</th><th class="num">Billed</th><th class="num">Paid</th><th class="num">Due</th></tr></thead>
           <tbody>
             @for (f of rows(); track f.flatNo) {

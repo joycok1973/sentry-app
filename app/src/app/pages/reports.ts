@@ -98,7 +98,7 @@ import { ShareButtons } from '../core/share-buttons';
           </div>
         }
         @case ('fo') {
-          <div class="card"><table class="tbl">
+          <div class="card"><table class="tbl lined">
             <thead><tr><th>Flat</th><th class="hide-m">Owner</th><th class="num">Billed</th><th class="num">Paid</th><th class="num">Due</th></tr></thead>
             <tbody>
               @for (r of foRows(); track r.flat.id) {
