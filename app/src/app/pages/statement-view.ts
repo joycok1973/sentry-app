@@ -8,35 +8,32 @@ import { dispDate, money } from '../core/utils';
   selector: 'app-statement-view',
   styles: [`.sv-d { display: none; } @media (min-width: 760px), print { .sv-m { display: none; } .sv-d { display: block; } }`],
   template: `
-    <!-- phone: compact list -->
-    <div class="list sv-m">
-      <div class="item" style="cursor:default;background:var(--bg)">
-        <div class="main"><div class="t">Opening balance b/f</div></div>
-        <div class="amt">{{ bal(st.opening) }}</div>
-      </div>
-      @for (r of st.rows; track $index) {
-        <div class="item" (click)="rowClick.emit(r)">
-          <div style="width:48px;flex:none" class="s">{{ dd(r.date) }}</div>
-          <div class="main">
-            <div class="t" style="white-space:normal">{{ r.narration || r.reference || '—' }}</div>
-            @if (r.reference && r.reference !== r.narration) { <div class="s">Ref: {{ r.reference }}</div> }
-            @if (r.pending !== undefined && r.dr > 0) {
-              <div class="s" [style.color]="r.pending ? 'var(--bad,#b91c1c)' : 'var(--ok,#0f766e)'"><b>{{ status(r) }}</b></div>
-            }
-            <div class="s">@if (r.contraId) { {{ store.ledgerName(r.contraId) }} }@if (r.flatNo && showFlat) { · Flat {{ r.flatNo }} }</div>
-          </div>
-          <div style="text-align:right;flex:none">
-            <div class="amt" [class.out]="r.dr>0" [class.in]="r.cr>0">{{ r.dr ? fmt(r.dr) + ' Dr' : fmt(r.cr) + ' Cr' }}</div>
-            <div class="s">{{ bal(r.run) }}</div>
-          </div>
-        </div>
-      } @empty {
-        <div class="empty">No entries in this period.</div>
-      }
-      <div class="item" style="cursor:default;background:var(--bg)">
-        <div class="main"><div class="t">Totals</div><div class="s">Debit {{ fmt(st.totalDr) }} · Credit {{ fmt(st.totalCr) }}</div></div>
-        <div style="text-align:right"><div class="s">Closing balance</div><div class="amt">{{ bal(st.closing) }}</div></div>
-      </div>
+    <!-- phone: three columns, the balance under the amount -->
+    <div class="card sv-m">
+      <table class="tbl">
+        <thead><tr><th>Date</th><th>Particulars</th><th class="num">Amount</th></tr></thead>
+        <tbody>
+          <tr class="grp"><td colspan="2">Opening balance b/f</td><td class="num">{{ bal(st.opening) }}</td></tr>
+          @for (r of st.rows; track $index) {
+            <tr [class.sel]="picked() === $index" (click)="picked.set($index); rowClick.emit(r)">
+              <td style="white-space:nowrap" class="muted">{{ dd(r.date) }}</td>
+              <td style="word-break:break-word">
+                {{ r.narration || r.reference || '—' }}
+                @if (r.reference && r.reference !== r.narration) { <div class="muted">Ref: {{ r.reference }}</div> }
+                @if (r.pending !== undefined && r.dr > 0) {
+                  <div [style.color]="r.pending ? 'var(--bad,#b91c1c)' : 'var(--ok,#0f766e)'"><b>{{ status(r) }}</b></div>
+                }
+                <div class="muted">@if (r.contraId) { {{ store.ledgerName(r.contraId) }} }@if (r.flatNo && showFlat) { · Flat {{ r.flatNo }} }</div>
+              </td>
+              <td class="num"><b [class.out]="r.dr>0" [class.in]="r.cr>0">{{ r.dr ? fmt(r.dr) + ' Dr' : fmt(r.cr) + ' Cr' }}</b><div class="muted">{{ bal(r.run) }}</div></td>
+            </tr>
+          } @empty {
+            <tr><td colspan="3" class="muted" style="text-align:center">No entries in this period.</td></tr>
+          }
+          <tr class="tot"><td colspan="2">Totals<div class="muted">Debit {{ fmt(st.totalDr) }} · Credit {{ fmt(st.totalCr) }}</div></td>
+            <td class="num"><div class="muted">Closing balance</div>{{ bal(st.closing) }}</td></tr>
+        </tbody>
+      </table>
     </div>
 
     <!-- wide screen / print: ledger table with separate Debit and Credit columns -->
