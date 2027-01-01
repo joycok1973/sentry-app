@@ -4,18 +4,20 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { payerKeys, payerLabel, payerName } from '../core/tagging';
-import { dispDate, downloadCsv, money, monthName, paiseToRupees, rupeesToPaise } from '../core/utils';
-import { BankTxn } from '../core/models';
+import { dispDate, downloadCsv, money, monthName } from '../core/utils';
+import { BankTxn, Split } from '../core/models';
 import { ShareButtons } from '../core/share-buttons';
+import { PartySelect, PartySplit, splitOk, SplitRow, toRows, toSplits } from '../core/party-select';
+import { balance, needsParty, offersKey } from '../core/parties';
 
 interface Row {
   kind: 'bank' | 'manual'; id: string; date: string; text: string; amount: number;
-  ledgerId?: string; flatNo?: string; tagged: boolean; sugg?: BankTxn; chq?: string; ref?: string; auto?: boolean; noFlat?: boolean;
+  ledgerId?: string; flatNo?: string; isFlat?: boolean; tagged: boolean; sugg?: BankTxn; chq?: string; ref?: string; auto?: boolean; noFlat?: boolean; noParty?: boolean;
 }
 
 @Component({
   selector: 'app-txns',
-  imports: [AppBar, Sheet, FormsModule, RouterLink, ShareButtons],
+  imports: [AppBar, Sheet, FormsModule, RouterLink, PartySelect, PartySplit, ShareButtons],
   template: `
     <app-bar title="Entries">
       <button type="button" class="round-btn" (click)="download()" aria-label="Download CSV" title="Download the entries shown"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
@@ -47,7 +49,7 @@ interface Row {
             <div class="main">
               <div class="t">{{ r.text }}</div>
               <div class="s">{{ dd(r.date) }}@if (r.chq) { · Chq {{ r.chq }} }
-                @if (r.tagged) { · {{ store.ledgerName(r.ledgerId) }}@if (r.flatNo) { · Flat {{ r.flatNo }} }@if (r.auto) { · <i>auto</i> }@if (r.noFlat) { · <b class="out">flat not set</b> } }
+                @if (r.tagged) { · {{ store.ledgerName(r.ledgerId) }}@if (r.flatNo) { · {{ r.isFlat ? 'Flat ' : '' }}{{ r.flatNo }} }@if (r.auto) { · <i>auto</i> }@if (r.noFlat) { · <b class="out">flat not set</b> }@if (r.noParty) { · <b class="out">party not set</b> } }
                 @else if (r.sugg?.suggestedLedgerId) { · <i class="out">Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}@if (r.sugg!.suggestedFlatNo) { · {{ r.sugg!.suggestedFlatNo }} }</i> }
               </div>
             </div>
@@ -57,14 +59,14 @@ interface Row {
       </div>
       <div class="only-d" style="overflow-x:auto">
         <table class="tbl">
-          <thead><tr><th>Date</th><th>Reference</th><th>Narration</th><th>Account head</th><th>Flat</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
+          <thead><tr><th>Date</th><th>Reference</th><th>Narration</th><th>Account head</th><th>Party</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
           <tbody>
             @for (r of rows(); track r.id) {
               <tr class="click" [class.sel]="picked()===r.id" (click)="picked.set(r.id)">
                 <td style="white-space:nowrap">{{ dd(r.date) }}</td>
                 <td class="dim" style="word-break:break-word;max-width:260px">{{ r.ref }}@if (r.chq) { <br>Chq {{ r.chq }} }</td>
                 <td style="max-width:240px">{{ r.text }}</td>
-                <td class="acct" title="Open to tag or edit" (click)="$event.stopPropagation(); picked.set(r.id); open(r)">@if (r.tagged) { {{ store.ledgerName(r.ledgerId) }}@if (r.noFlat) { <b class="out"> · flat not set</b> } } @else if (r.sugg?.suggestedLedgerId) { <i class="out">Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}</i> } @else { <span class="out">Untagged</span> }</td>
+                <td class="acct" title="Open to tag or edit" (click)="$event.stopPropagation(); picked.set(r.id); open(r)">@if (r.tagged) { {{ store.ledgerName(r.ledgerId) }}@if (r.noFlat) { <b class="out"> · flat not set</b> }@if (r.noParty) { <b class="out"> · party not set</b> } } @else if (r.sugg?.suggestedLedgerId) { <i class="out">Suggest: {{ store.ledgerName(r.sugg!.suggestedLedgerId) }}</i> } @else { <span class="out">Untagged</span> }</td>
                 <td>{{ r.tagged ? r.flatNo : r.sugg?.suggestedFlatNo }}</td>
                 <td class="num">{{ r.amount<0 ? fmt(abs(r.amount)) : '' }}</td>
                 <td class="num">{{ r.amount>0 ? fmt(r.amount) : '' }}</td>
@@ -94,7 +96,7 @@ interface Row {
             @for (p of past; track $index) {
               <div style="display:flex;gap:8px;padding:4px 0;border-bottom:1px solid var(--bg)">
                 <span style="white-space:nowrap">{{ dd(p.date) }}</span>
-                <span style="flex:1;min-width:0;word-break:break-all">{{ p.reference }}<br>@if (p.splits?.length) { Flats {{ splitFlats(p) }} } @else if (p.flatNo) { Flat <b>{{ p.flatNo }}</b> } @else if (p.ledgerId) { {{ store.ledgerName(p.ledgerId) }} } @else { <span class="out">Untagged</span> }</span>
+                <span style="flex:1;min-width:0;word-break:break-all">{{ p.reference }}<br>@if (p.splits?.length) { Split: {{ splitWho(p) }} } @else if (p.flatNo) { Flat <b>{{ p.flatNo }}</b> } @else if (p.ledgerId) { {{ store.ledgerName(p.ledgerId) }} } @else { <span class="out">Untagged</span> }</span>
                 <span style="white-space:nowrap">{{ p.credit ? '+' + fmt(p.credit) : '−' + fmt(p.debit) }}</span>
               </div>
             }
@@ -106,7 +108,7 @@ interface Row {
         <h2 style="font-size:15px;word-break:break-all;margin-bottom:6px">{{ t.reference }}</h2>
         <p class="muted" style="margin:2px 0 12px">{{ dd(t.date) }}@if (t.chqNo) { · Chq {{ t.chqNo }} } · {{ t.cod }} ·
           <b [class.in]="t.credit>0" [class.out]="t.debit>0">{{ t.credit ? '+' + fmt(t.credit) : '−' + fmt(t.debit) }}</b></p>
-        @if (t.status==='untagged' && t.suggestedLedgerId && store.canEdit() && !(store.ledgerMap().get(t.suggestedLedgerId)?.isFlatLedger && !t.suggestedFlatNo)) {
+        @if (t.status==='untagged' && t.suggestedLedgerId && store.canEdit() && !needsWho(t.suggestedLedgerId, t.suggestedFlatNo)) {
           <div class="banner ok">
             Suggested: <b>{{ store.ledgerName(t.suggestedLedgerId) }}</b>@if (t.suggestedFlatNo) { · Flat <b>{{ t.suggestedFlatNo }}</b> }
             <br><small>{{ t.reason }} · {{ ((t.confidence||0)*100).toFixed(0) }}%</small>
@@ -117,60 +119,22 @@ interface Row {
           <label class="f">Narration
             <input [ngModel]="narr()" (ngModelChange)="narr.set($event)" placeholder="Add details, e.g. Flat 5A maintenance April">
           </label>
-          <div style="display:flex;gap:8px;align-items:flex-end">
-            <div style="flex:1;min-width:0">
           <label class="f">Account head
-            <select [ngModel]="ledger()" (ngModelChange)="ledger.set($event)">
+            <select [ngModel]="ledger()" (ngModelChange)="setLedger($event)">
               <option value="">Select…</option>
               @for (g of groups(t); track g.label) {
                 <optgroup [label]="g.label">@for (l of g.items; track l.id) { <option [value]="l.id">{{ l.name }}</option> }</optgroup>
               }
             </select>
           </label>
-            </div>
-            @if (t.debit > 0) {
-              <button type="button" class="btn ghost" style="flex:none;width:46px;padding:0;margin-bottom:12px" [style.background]="vendor() ? 'var(--brand)' : null" [style.color]="vendor() ? '#fff' : null" (click)="askVendor.set(!askVendor())"
-                [attr.aria-label]="vendor() ? 'Vendor: ' + store.vendorName(vendor()) : 'Link a vendor'" [title]="vendor() ? 'Vendor: ' + store.vendorName(vendor()) : 'Link a vendor'">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9M3 9v1a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0V9M3 9h18M5 13v7h14v-7M10 20v-4h4v4"/></svg>
-              </button>
+          @if (takesParty()) {
+            @if (splitMode()) {
+              <app-party-split [(rows)]="splits" [total]="t.credit || t.debit" [account]="ledger()" (single)="splitMode.set(false)" />
+            } @else {
+              <app-party-select [value]="party()" label="Party" [account]="ledger()" (picked)="party.set($event)" />
+              @if (partyNote(t); as note) { <div class="muted" style="margin:-6px 0 10px">{{ note }}</div> }
+              <button class="btn small ghost" style="margin-bottom:12px" (click)="startSplit(t)">Split between several parties</button>
             }
-          </div>
-          @if (t.debit > 0 && askVendor()) {
-            <label class="f">Vendor
-              <select [ngModel]="vendor()" (ngModelChange)="vendor.set($event)">
-                <option value="">No vendor</option>
-                @for (v of store.vendors(); track v.id) { <option [value]="v.id">{{ v.name }}</option> }
-              </select>
-            </label>
-            @if (!store.vendors().length) { <p class="muted" style="margin-top:-6px">Add vendors first: <a routerLink="/vendors">Vendors</a></p> }
-          } @else if (t.debit > 0 && vendor()) { <p class="muted" style="margin-top:-6px">Vendor: <b>{{ store.vendorName(vendor()) }}</b></p> }
-          @if (isFlatLedger() && splitMode()) {
-            <div class="f">Split between flats (total ₹{{ fmt(t.credit || t.debit) }})
-              @for (s of splits(); track $index) {
-                <div class="row-btns" style="margin-bottom:6px">
-                  <select style="flex:1" [ngModel]="s.flatNo" (ngModelChange)="setSplit($index, 'flatNo', $event)">
-                    <option value="">Flat…</option>
-                    @for (f of store.flatsList(); track f.id) { <option [value]="f.flatNo">{{ f.flatNo }}@if (f.ownerName) { — {{ f.ownerName }} }</option> }
-                  </select>
-                  <input type="number" inputmode="decimal" step="0.01" style="width:120px" placeholder="₹ amount" [ngModel]="s.amount" (ngModelChange)="setSplit($index, 'amount', $event)">
-                  <button class="btn small ghost" (click)="dropSplit($index)" aria-label="Remove">✕</button>
-                </div>
-              }
-              <div class="row-btns">
-                <button class="btn small ghost" (click)="addSplit(t)">＋ Add flat</button>
-                <button class="btn small ghost" (click)="evenSplit(t)">Divide equally</button>
-                <button class="btn small ghost" (click)="splitMode.set(false)">Single flat</button>
-              </div>
-              <p [class]="splitLeft(t) === 0 ? 'muted' : 'out'" style="margin:6px 0 0">{{ splitLeft(t) === 0 ? 'Fully allocated ✓' : (splitLeft(t) > 0 ? '₹' + fmt(splitLeft(t)) + ' left to allocate' : '₹' + fmt(-splitLeft(t)) + ' over') }}</p>
-            </div>
-          } @else if (isFlatLedger()) {
-            <label class="f">Flat no.
-              <select [ngModel]="flat()" (ngModelChange)="flat.set($event)">
-                <option value="">Select flat…</option>
-                @for (f of store.flatsList(); track f.id) { <option [value]="f.flatNo">{{ f.flatNo }} — {{ f.ownerName }}</option> }
-              </select>
-            </label>
-            <button class="btn small ghost" style="margin-bottom:12px" (click)="startSplit(t)">One payment for several flats? Split it</button>
           }
           @if (similar(t).length && !splitMode()) {
             <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
@@ -199,18 +163,39 @@ export class Txns {
   source = signal('all');
   filter = signal('all'); q = signal(''); month = signal('');
   picked = signal('');   // row highlighted in the table
-  splitMode = signal(false); splits = signal<{ flatNo: string; amount: number | null }[]>([]);
+  splitMode = signal(false); splits = signal<SplitRow[]>([]);
   nameOf = payerName;
-  vendor = signal(''); askVendor = signal(false);
-  /** What the popup showed when it opened, to tell what was changed in it. */
-  private opened = { narr: '', vendor: '', ledger: '', flat: '', tag: '' };
-  private tagOf(t: BankTxn) { return JSON.stringify([t.status, t.ledgerId, t.flatNo, t.splits]); }
-  /** Saves the narration and vendor only if they were changed here. */
-  private saveDetails(t: BankTxn) {
-    if (this.narr().trim() !== this.opened.narr.trim()) this.store.setNarration(t.id, this.narr().trim());
-    if (this.vendor() !== this.opened.vendor) this.store.setVendor(t.id, this.vendor());
+  /** The party chosen in the popup: "v:id" or "f:flatNo". */
+  party = signal('');
+  private account = computed(() => this.store.ledgerMap().get(this.ledger()));
+  takesParty = computed(() => needsParty(this.account()));
+  private vendorOf = (key: string) => key.startsWith('v:') ? key.slice(2) : '';
+  private flatOf = (key: string) => key.startsWith('f:') ? key.slice(2) : undefined;
+  /** An account that cannot be used without saying which party. */
+  needsWho(ledgerId: string, flatNo?: string) { const l = this.store.ledgerMap().get(ledgerId); return !!l?.party || (!!l?.isFlatLedger && !flatNo); }
+  /** Changing the account drops a party that the new one does not offer. */
+  setLedger(id: string) {
+    this.ledger.set(id);
+    const l = this.store.ledgerMap().get(id);
+    if (!needsParty(l)) return;
+    const vendors = this.store.vendors(), drop = (key: string) => !!key && !offersKey(l, key, vendors);
+    if (drop(this.party())) this.party.set('');
+    this.splits.update(rows => rows.map(r => drop(r.key) ? { ...r, key: '' } : r));
   }
-  sel = signal<BankTxn | null>(null); narr = signal(''); find = signal(''); ledger = signal(''); flat = signal(''); applyAll = signal(false);
+  /** What stands between this party and us in this account. */
+  partyNote(t: BankTxn) {
+    const side = this.account()?.party, key = this.party(), lines = this.store.partyLines();
+    if (!side || !key) return '';
+    const due = balance(lines, side, key).balance;
+    if (due > 0) return `${side === 'payable' ? 'Still to pay' : 'Still to receive'}: ₹${money(due)}`;
+    return due < 0 ? `${side === 'payable' ? 'Paid' : 'Received'} in advance: ₹${money(-due)}` : 'Nothing outstanding';
+  }
+  /** What the popup showed when it opened, to tell what was changed in it. */
+  private opened = { narr: '', vendor: '', ledger: '', party: '', tag: '' };
+  private tagOf(t: BankTxn) { return JSON.stringify([t.status, t.ledgerId, t.flatNo, t.vendorId, t.splits]); }
+  /** Saves the narration only if it was changed here. */
+  private saveNarr(t: BankTxn) { if (this.narr().trim() !== this.opened.narr.trim()) this.store.setNarration(t.id, this.narr().trim()); }
+  sel = signal<BankTxn | null>(null); narr = signal(''); find = signal(''); ledger = signal(''); applyAll = signal(false);
   fmt = money; dd = dispDate; mn = monthName; abs = Math.abs;
 
   /** Last year's entries, so the popup's search can look there too. */
@@ -236,22 +221,23 @@ export class Txns {
   private all = computed<Row[]>(() => {
     const fy = this.store.fy()!;
     const b = fy.bankTxns.filter(t => !t.deleted).map<Row>(t => ({
-      kind: 'bank', id: t.id, date: t.date, text: t.narration && t.narration !== t.reference ? t.narration : payerLabel(t), amount: t.credit - t.debit, ledgerId: t.ledgerId, flatNo: t.splits?.length ? t.splits.map(x => x.flatNo).join(' + ') : t.flatNo,
+      kind: 'bank', id: t.id, date: t.date, text: t.narration && t.narration !== t.reference ? t.narration : payerLabel(t), amount: t.credit - t.debit, ledgerId: t.ledgerId, flatNo: this.whoText(t), isFlat: this.allFlats(t),
       tagged: t.status === 'tagged', sugg: t, chq: t.chqNo, ref: t.reference, auto: t.tagSource === 'auto',
       noFlat: t.status === 'tagged' && !t.flatNo && !t.splits?.length && !!this.store.ledgerMap().get(t.ledgerId ?? '')?.isFlatLedger,
+      noParty: t.status === 'tagged' && !t.flatNo && !t.vendorId && !t.splits?.length && !!this.store.ledgerMap().get(t.ledgerId ?? '')?.party,
     }));
     const m = fy.manualTxns.filter(t => !t.deleted).map<Row>(t => ({
       kind: 'manual', id: t.id, date: t.date, text: t.narration, amount: t.type === 'income' ? t.amount : -t.amount,
-      ledgerId: t.ledgerId, flatNo: t.flatNo, tagged: true,
+      ledgerId: t.ledgerId, flatNo: this.whoText(t), isFlat: this.allFlats(t), tagged: true,
     }));
     // oldest first; entries of the same day keep the bank statement's own order
     return [...b, ...m].map((r, i) => ({ r, i })).sort((a, c) => a.r.date.localeCompare(c.r.date) || a.i - c.i).map(x => x.r);
   });
-  untaggedCount = computed(() => this.all().filter(r => !r.tagged || r.noFlat).length);
+  untaggedCount = computed(() => this.all().filter(r => !r.tagged || r.noFlat || r.noParty).length);
   rows = computed(() => {
     const q = this.q().trim().toLowerCase(), f = this.filter(), mo = this.month();
     return this.all().filter(r => {
-      if (f === 'untagged' && r.tagged && !r.noFlat) return false;
+      if (f === 'untagged' && r.tagged && !r.noFlat && !r.noParty) return false;
       if (f === 'tagged' && !r.tagged) return false;
       if (this.source() !== 'all' && r.kind !== this.source()) return false;
       if (mo && !r.date.startsWith(mo)) return false;
@@ -263,9 +249,14 @@ export class Txns {
   totalIn = computed(() => this.rows().filter(r => r.amount > 0).reduce((s, r) => s + r.amount, 0));
   totalOut = computed(() => this.rows().filter(r => r.amount < 0).reduce((s, r) => s - r.amount, 0));
   confident = computed(() => this.rows().filter(r => !r.tagged && r.sugg && (r.sugg.confidence ?? 0) >= 0.9 && r.sugg.suggestedLedgerId
-    && (!this.store.ledgerMap().get(r.sugg.suggestedLedgerId)?.isFlatLedger || r.sugg.suggestedFlatNo)));
+    && !this.needsWho(r.sugg.suggestedLedgerId, r.sugg.suggestedFlatNo)));
 
-  isFlatLedger = computed(() => !!this.store.ledgerMap().get(this.ledger())?.isFlatLedger);
+  private allFlats(t: { flatNo?: string; splits?: Split[] }) { return t.splits?.length ? t.splits.every(x => x.flatNo) : !!t.flatNo; }
+  /** The flat or party shown against a row; several when the entry is shared. */
+  private whoText(t: { flatNo?: string; vendorId?: string; splits?: Split[] }) {
+    const one = (x: { flatNo?: string; vendorId?: string }) => x.flatNo || this.store.vendorName(x.vendorId);
+    return t.splits?.length ? t.splits.map(one).join(' + ') : one(t) || undefined;
+  }
 
   groups(t: BankTxn) {
     const order = t.credit ? ['income', 'asset', 'liability', 'fund', 'expense'] : ['expense', 'asset', 'liability', 'fund', 'income'];
@@ -283,7 +274,7 @@ export class Txns {
     const q = this.find().trim().toLowerCase();
     if (q.length < 2) return [];
     return [...this.store.fy()!.bankTxns.filter(x => !x.deleted && x.id !== t.id), ...(this.older()?.txns ?? [])]
-      .filter(x => (`${x.reference} ${x.narration}`.toLowerCase().includes(q) || [x.flatNo, ...(x.splits ?? []).map(s => s.flatNo)].some(f => f?.toLowerCase() === q)))
+      .filter(x => (`${x.reference} ${x.narration}`.toLowerCase().includes(q) || [x.flatNo, ...(x.splits ?? []).map(s => s.flatNo)].some(f => f?.toLowerCase() === q) || this.whoText(x)?.toLowerCase().includes(q)))
       .sort((a, b) => b.date.localeCompare(a.date));
   }
   /** What was last chosen by hand for this payer; kept with the books, so it also covers earlier years. */
@@ -291,54 +282,45 @@ export class Txns {
     for (const k of payerKeys(t)) { const p = this.store.master()!.payerMap.find(x => !x.deleted && x.payerKey === k); if (p) return p; }
     return undefined;
   }
-  splitFlats(t: BankTxn) { return t.splits!.map(s => s.flatNo).join(' + '); }
+  splitWho(t: BankTxn) { return this.whoText(t); }
 
   open(r: Row) {
     if (r.kind === 'manual') { this.router.navigate(['/entry'], { queryParams: { id: r.id } }); return; }
     const t = this.store.fy()!.bankTxns.find(x => x.id === r.id)!;
+    this.store.ensurePartyAccounts();
     this.sel.set(t);
     this.narr.set(t.narration);
     this.find.set('');
-    this.vendor.set(t.vendorId ?? '');
-    this.askVendor.set(false);
     this.ledger.set(t.status === 'tagged' ? t.ledgerId ?? '' : t.suggestedLedgerId ?? '');
-    this.flat.set(t.status === 'tagged' ? t.flatNo ?? '' : t.suggestedFlatNo ?? '');
+    const flat = t.status === 'tagged' ? t.flatNo : t.suggestedFlatNo;
+    this.party.set(t.vendorId ? 'v:' + t.vendorId : flat ? 'f:' + flat : '');
     this.applyAll.set(false);
-    this.opened = { narr: t.narration, vendor: t.vendorId ?? '', ledger: this.ledger(), flat: this.flat(), tag: this.tagOf(t) };
-    if (t.splits?.length) { this.splits.set(t.splits.map(s => ({ flatNo: s.flatNo, amount: paiseToRupees(s.amount) }))); this.splitMode.set(true); }
-    else { this.splits.set([]); this.splitMode.set(false); }
+    this.opened = { narr: t.narration, vendor: t.vendorId ?? '', ledger: this.ledger(), party: this.party(), tag: this.tagOf(t) };
+    this.splits.set(toRows(t.splits ?? [])); this.splitMode.set(!!t.splits?.length);
   }
-  startSplit(t: BankTxn) { this.splitMode.set(true); this.splits.set([{ flatNo: this.flat(), amount: null }, { flatNo: '', amount: null }]); }
-  setSplit(i: number, k: 'flatNo' | 'amount', v: string | number | null) { this.splits.update(a => a.map((s, n) => n === i ? { ...s, [k]: v } : s)); }
-  dropSplit(i: number) { this.splits.update(a => a.filter((_, n) => n !== i)); }
-  addSplit(t: BankTxn) { this.splits.update(a => [...a, { flatNo: '', amount: paiseToRupees(Math.max(0, this.splitLeft(t))) || null }]); }
-  evenSplit(t: BankTxn) {
-    const n = this.splits().length, total = t.credit || t.debit; if (!n) return;
-    const base = Math.floor(total / n);
-    this.splits.update(a => a.map((s, i) => ({ ...s, amount: paiseToRupees(i === n - 1 ? total - base * (n - 1) : base) })));
-  }
-  splitLeft(t: BankTxn) { return (t.credit || t.debit) - this.splits().reduce((s, x) => s + rupeesToPaise(Number(x.amount) || 0), 0); }
+  startSplit(t: BankTxn) { this.splitMode.set(true); this.splits.set([{ key: this.party(), amount: null }, { key: '', amount: null }]); }
   canSave(t: BankTxn) {
     if (!this.ledger()) return false;
-    if (!this.isFlatLedger()) return true;
-    if (!this.splitMode()) return !!this.flat();
-    const f = this.splits().map(s => s.flatNo);
-    return f.length >= 2 && f.every(x => x) && new Set(f).size === f.length && this.splitLeft(t) === 0 && this.splits().every(s => (Number(s.amount) || 0) > 0);
+    if (!this.takesParty()) return true;
+    return this.splitMode() ? splitOk(this.splits(), t.credit || t.debit) : !!this.party();
   }
   useSuggestion(t: BankTxn) { this.store.tag([t.id], t.suggestedLedgerId!, t.suggestedFlatNo); this.sel.set(null); }
   save(t: BankTxn) {
-    if (this.isFlatLedger() && this.splitMode()) {
-      this.store.tagSplit(t.id, this.ledger(), this.splits().map(s => ({ flatNo: s.flatNo, amount: rupeesToPaise(Number(s.amount) || 0) })));
-      this.saveDetails(t);
+    if (this.takesParty() && this.splitMode()) {
+      this.store.tagSplit(t.id, this.ledger(), toSplits(this.splits()));
+      this.saveNarr(t);
       this.sel.set(null);
       return;
     }
     const ids = [t.id, ...(this.applyAll() ? this.similar(t).map(x => x.id) : [])];
     // someone else tagged it while this was open, and the tag was left alone here: keep theirs
     const now = this.store.fy()!.bankTxns.find(x => x.id === t.id);
-    const theirs = !!now && this.tagOf(now) !== this.opened.tag && this.ledger() === this.opened.ledger && this.flat() === this.opened.flat && !this.applyAll();
-    if (!theirs) this.store.tag(ids, this.ledger(), this.isFlatLedger() ? this.flat() : undefined);
-    this.saveDetails(t);
+    const theirs = !!now && this.tagOf(now) !== this.opened.tag && this.ledger() === this.opened.ledger && this.party() === this.opened.party && !this.applyAll();
+    if (!theirs) this.store.tag(ids, this.ledger(), this.takesParty() ? this.flatOf(this.party()) : undefined);
+    this.saveNarr(t);
+    // an older link to a party, on an account that takes none, stays until the account is changed
+    if (this.takesParty()) for (const id of ids) this.store.setVendor(id, this.vendorOf(this.party()));
+    else if (this.ledger() !== this.opened.ledger) this.store.setVendor(t.id, '');
     this.sel.set(null);
   }
   /** CSV of the entries currently listed (respects the filter, search and month). Opens in Excel. */
@@ -352,10 +334,10 @@ export class Txns {
         r.amount < 0 ? f(-r.amount) : '', r.amount > 0 ? f(r.amount) : '', r.tagged ? 'Tagged' : 'Untagged', r.kind === 'manual' ? 'Manual' : 'Bank'];
     });
     downloadCsv(`entries-${this.store.fyLabel()}${this.filter() !== 'all' ? '-' + this.filter() : ''}${this.source() !== 'all' ? '-' + this.source() : ''}.csv`, [
-      ['Date', 'Chq no', 'Reference', 'Narration', 'Account head', 'Flat', 'Debit', 'Credit', 'Status', 'Source'], ...data,
+      ['Date', 'Chq no', 'Reference', 'Narration', 'Account head', 'Party', 'Debit', 'Credit', 'Status', 'Source'], ...data,
       ['', '', '', 'Total', '', '', f(this.totalOut()), f(this.totalIn()), '', '']]);
   }
-  saveNarration(t: BankTxn) { this.saveDetails(t); this.sel.set(null); }
+  saveNarration(t: BankTxn) { this.saveNarr(t); this.sel.set(null); }
   clear(t: BankTxn) { this.store.untag(t.id); this.sel.set(null); }
   acceptAll() {
     const ids = this.confident().map(r => r.id);

@@ -17,15 +17,13 @@ import { APP_BUILT, APP_VERSION } from '../version';
 
       <div class="list">
         <a class="item" routerLink="/association"><div class="main"><div class="t">Association</div><div class="s">Names and usual maintenance</div></div>›</a>
-        <a class="item" routerLink="/flats"><div class="main"><div class="t">Flats</div><div class="s">Owners and monthly maintenance</div></div>›</a>
         <a class="item" routerLink="/history"><div class="main"><div class="t">History</div><div class="s">Who changed what, and when</div></div>›</a>
-        <a class="item" routerLink="/old-dues"><div class="main"><div class="t">Pending MMC (Opening)</div><div class="s">Flat arrears from before this app</div></div>›</a>
-        <a class="item" routerLink="/invoices"><div class="main"><div class="t">Invoices</div><div class="s">Bills received, with scans / PDFs</div></div>›</a>
-        <a class="item" routerLink="/vendors"><div class="main"><div class="t">Vendors</div><div class="s">Names, addresses and contacts</div></div>›</a>
-        <a class="item" routerLink="/vendor-statements"><div class="main"><div class="t">Vendor statements</div><div class="s">Invoices, payments and balance to pay</div></div>›</a>
+        <a class="item" routerLink="/invoices"><div class="main"><div class="t">Receivables & Payables</div><div class="s">Bills we raise and bills we receive</div></div>›</a>
+        <a class="item" routerLink="/vendors"><div class="main"><div class="t">Parties</div><div class="s">Suppliers, customers and flats</div></div>›</a>
+        <a class="item" routerLink="/vendor-statements"><div class="main"><div class="t">Party statements</div><div class="s">Bills, payments and balances</div></div>›</a>
         <a class="item" routerLink="/ledgers"><div class="main"><div class="t">Account heads (ledgers)</div><div class="s">Chart of accounts</div></div>›</a>
-        <a class="item" routerLink="/opening"><div class="main"><div class="t">Opening balances</div><div class="s">Bank, cash, FDs, funds</div></div>›</a>
-        <a class="item" routerLink="/fds"><div class="main"><div class="t">Fixed deposits</div><div class="s">FD register</div></div>›</a>
+        <a class="item" routerLink="/opening"><div class="main"><div class="t">Opening balance</div><div class="s">Bank, cash, funds, dues of parties and flats</div></div>›</a>
+        <a class="item" routerLink="/fds"><div class="main"><div class="t">Deposits</div><div class="s">Fixed and recurring deposits</div></div>›</a>
         @if (store.perm()==='admin') {
           <a class="item" routerLink="/users"><div class="main"><div class="t">Users</div><div class="s">Who can sign in, and what they can do</div></div>›</a>
           <a class="item" routerLink="/backup"><div class="main"><div class="t">Backup and restore</div><div class="s">Download the books, or put them back</div></div>›</a>

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using System.Text.Json.Nodes;
 using Microsoft.Data.SqlClient;
 
 /// <summary>The financial years of one association (table FinYear). A closed year cannot be changed.</summary>
@@ -68,6 +69,30 @@ public static class Years
             ? "UPDATE [FinYear] SET Status='closed', ClosedBy=@u, ClosedAt=@a WHERE Fy=@f"
             : "UPDATE [FinYear] SET Status='open', ClosedBy=NULL, ClosedAt=NULL WHERE Fy=@f";
         if (await Sql.Run(db, null, sql, ("@f", fy), ("@u", user), ("@a", DateTime.UtcNow)) == 0) throw new InvalidDataException($"No financial year {fy}");
+    }
+
+    /// <summary>
+    /// Bills are kept with the books, not in a year's document, but are posted to the accounts of the year they are
+    /// dated in. Called inside a save of the books: a closed year's posted bills must come through it unchanged.
+    /// </summary>
+    public static async Task RequireClosedBills(SqlConnection db, SqlTransaction tx, JsonNode? before, JsonObject after)
+    {
+        var closed = new List<(string Fy, string From, string To)>();
+        await using (var cmd = Sql.Command(db, tx, "SELECT Fy,StartDate,EndDate FROM [FinYear] WITH (HOLDLOCK) WHERE Status='closed'"))
+        await using (var r = await cmd.ExecuteReaderAsync())
+            while (await r.ReadAsync()) closed.Add((r.GetString(0), r.GetDateTime(1).ToString("yyyy-MM-dd"), r.GetDateTime(2).ToString("yyyy-MM-dd")));
+
+        static string Text(JsonNode? bill, string field) => bill![field]?.ToString() ?? "";
+        static List<string> Posted(JsonNode? doc, string from, string to) => (doc?["invoices"] as JsonArray ?? new JsonArray())
+            .Where(b => b!["deleted"]?.ToString() != "true" && Text(b, "accountId") != "" && Text(b, "headId") != ""
+                && string.CompareOrdinal(Text(b, "date"), from) >= 0 && string.CompareOrdinal(Text(b, "date"), to) <= 0)
+            .Select(b => string.Join("|", new[] { "id", "date", "amount", "accountId", "headId", "flatNo", "vendorId" }.Select(f => Text(b, f)))
+                + "|" + (Text(b, "kind") == "receivable"))
+            .Order(StringComparer.Ordinal).ToList();
+
+        foreach (var year in closed)
+            if (!Posted(before, year.From, year.To).SequenceEqual(Posted(after, year.From, year.To)))
+                throw new InvalidDataException($"{year.Fy} is closed, so its bills cannot be added, changed or deleted");
     }
 
     /// <summary>Called inside a save; holds the row so the year cannot be closed until the save ends.</summary>

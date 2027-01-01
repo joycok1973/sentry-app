@@ -23,7 +23,7 @@ import { ShareButtons } from '../core/share-buttons';
           <div class="k">{{ st().closing > 0 ? 'outstanding · ' + pend().items.length + ' pending ' + (pend().items.length === 1 ? 'record' : 'records') : st().closing < 0 ? 'advance' : 'nothing due' }}</div></div>
       }
       <div class="row-btns" style="margin-bottom:12px">
-        @if (store.canEdit()) { <a class="btn small ghost" routerLink="/old-dues">Pending MMC entry</a> }
+        @if (store.canEdit()) { <a class="btn small ghost" routerLink="/opening" [queryParams]="{ account: 'MAINT_RECV', party: 'f:' + no }">Opening balance</a> }
         <a class="btn small ghost" [routerLink]="['/reports']" [queryParams]="{ tab: 'ledger', ledger: 'MAINT_RECV', flat: no }">Custom period</a>
       </div>
       <p class="muted" style="margin:0 0 8px">Statement of account · MMC · {{ store.fyLabel() }}</p>

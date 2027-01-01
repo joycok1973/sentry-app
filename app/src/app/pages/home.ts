@@ -1,4 +1,6 @@
+import { ReportNav } from '../core/report-nav';
 import { Component, computed, inject } from '@angular/core';
+import { balance } from '../core/parties';
 import { RouterLink } from '@angular/router';
 import { AppBar } from '../ui';
 import { Store } from '../core/store.service';
@@ -27,7 +29,7 @@ import { money, monthEnd, todayIso } from '../core/utils';
           <b>{{ untagged() }}</b> bank entries need an account head / flat →
         </a>
       }
-      @if (!hasOpening()) {
+      @if (!hasOpening() && store.perm() !== 'read') {
         <a class="banner" routerLink="/opening" style="display:block">Enter opening balances to get correct reports →</a>
       }
 
@@ -43,18 +45,19 @@ import { money, monthEnd, todayIso } from '../core/utils';
         <b class="in" style="font-size:20px">₹{{ fmt(mmc().year) }}</b> <span class="muted">this year · ₹{{ fmt(mmc().month) }} this month</span>
       </a>
 
-      <a class="card" routerLink="/vendor-statements" style="display:block">
-        <h3>To pay to vendors</h3>
-        @if (toPay(); as p) { <b class="out">₹{{ fmt(p.total) }}</b> <span class="muted">· {{ p.count }} vendor{{ p.count === 1 ? '' : 's' }}</span> }
-        @else { <span class="muted">Open to see balances</span> }
-      </a>
+      <div class="grid2" style="margin-bottom:12px">
+        <a class="stat" routerLink="/vendor-statements" [queryParams]="{ side: 'payable' }"><div class="k">To pay ›</div><div class="v out">{{ owed() ? fmt(owed()!.pay) : '…' }}</div></a>
+        <a class="stat" routerLink="/vendor-statements" [queryParams]="{ side: 'receivable' }"><div class="k">To receive, besides MMC ›</div><div class="v in">{{ owed() ? fmt(owed()!.receive) : '…' }}</div></a>
+      </div>
 
       <div class="card">
         <h3>Quick actions</h3>
         <div class="row-btns">
-          <a class="btn small" routerLink="/import">Upload statement</a>
-          <a class="btn small ghost" routerLink="/entry">Add income / expense</a>
-          <a class="btn small ghost" routerLink="/reports">Reports</a>
+          @if (store.perm() !== 'read') {
+            <a class="btn small" routerLink="/import">Upload statement</a>
+            <a class="btn small ghost" routerLink="/entry">Add income / expense</a>
+          }
+          <a class="btn small ghost" routerLink="/reports" (click)="reports.home()">Reports</a>
         </div>
       </div>
       @if (!store.canEdit()) { <div class="banner">You have read-only access.</div> }
@@ -62,6 +65,7 @@ import { money, monthEnd, todayIso } from '../core/utils';
   `,
 })
 export class Home {
+  reports = inject(ReportNav);
   yearMissing = () => this.store.perm() === 'admin' && this.store.years().length > 0 && !this.store.years().some(y => y.fy === this.store.currentYear());
   store = inject(Store);
   fmt = (p: number) => money(p);
@@ -85,17 +89,11 @@ export class Home {
     }
     return { year, month };
   });
-  /** Invoices less linked payments over all vendors (negative when more was paid), as on Vendor statements. */
-  toPay = computed(() => {
-    const paid = this.store.vendorPayments();
-    if (!paid) return null;
-    const bal = new Map(this.store.vendors().map(v => [v.id, 0]));
-    for (const i of this.store.invoices()) if (bal.has(i.vendorId ?? '')) bal.set(i.vendorId!, bal.get(i.vendorId!)! + i.amount);
-    for (const p of paid) if (bal.has(p.vendorId)) bal.set(p.vendorId, bal.get(p.vendorId)! - p.amount);
-    const all = [...bal.values()];
-    return { count: all.filter(v => v > 0).length, total: all.reduce((s, v) => s + v, 0) };
+  /** Unpaid bills less advances over all parties, as on Party statements. */
+  owed = computed(() => {
+    const l = this.store.partyLines();
+    return l ? { pay: balance(l, 'payable').balance, receive: balance(l, 'receivable').balance } : null;
   });
-  constructor() { this.store.loadVendorPayments().catch(() => { /* the card then says to open the list */ }); }
   untagged = computed(() => this.store.fy()!.bankTxns.filter(t => !t.deleted && (t.status === 'untagged' ||
     (!t.flatNo && !t.splits?.length && !!this.store.ledgerMap().get(t.ledgerId ?? '')?.isFlatLedger))).length);
   hasOpening = computed(() => this.store.fy()!.openingBalances.some(o => !o.deleted));

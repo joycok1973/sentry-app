@@ -14,7 +14,7 @@ import { Store } from '../core/store.service';
       <label class="f">Short name (shown on the Home page)<input maxlength="20" [ngModel]="short()" (ngModelChange)="short.set($event); saved.set(false)" [disabled]="!store.canEdit()"></label>
       <label class="f">Usual monthly maintenance ₹ (offered for a new flat)<input type="number" inputmode="decimal" min="0" [ngModel]="maintenance()" (ngModelChange)="maintenance.set($event); saved.set(false)" [disabled]="!admin()"></label>
       @if (saved()) { <div class="banner ok">Saved.</div> }
-      <button class="btn block" [disabled]="!store.canEdit() || !title().trim() || !short().trim() || !(maintenance()! >= 0)" (click)="save()">Save</button>
+      @if (store.canEdit()) { <button class="btn block" [disabled]="!title().trim() || !short().trim() || !(maintenance()! >= 0)" (click)="save()">Save</button> }
     </div>
   `,
 })

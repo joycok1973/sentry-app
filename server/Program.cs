@@ -103,6 +103,15 @@ app.MapDelete("/api/dues-reports/{id:int}", (HttpRequest r, int id) => As(r, fal
     who.Role != "admin" ? Results.StatusCode(403)
     : await DuesReports.Delete(db, who.User, id) ? Results.Ok(new { }) : Results.NotFound(new { error = "This report is no longer there" })));
 
+// ---------- the other saved reports, with the same rights ----------
+app.MapGet("/api/reports", (HttpRequest r) => As(r, false, async (db, _) => Results.Ok(await SavedReports.List(db))));
+app.MapGet("/api/reports/{id:int}", (HttpRequest r, int id) => As(r, false, async (db, _) =>
+    await SavedReports.Get(db, id) is { } report ? Results.Ok(report) : Results.NotFound(new { error = "This report is no longer there" })));
+app.MapPost("/api/reports", (HttpRequest r, ReportBody b) => As(r, true, async (db, who) => Results.Ok(new { id = await SavedReports.Save(db, who.User, b) })));
+app.MapDelete("/api/reports/{id:int}", (HttpRequest r, int id) => As(r, false, async (db, who) =>
+    who.Role != "admin" ? Results.StatusCode(403)
+    : await SavedReports.Delete(db, who.User, id) ? Results.Ok(new { }) : Results.NotFound(new { error = "This report is no longer there" })));
+
 // ---------- users of the signed-in association: admins only ----------
 Task<IResult> AsAdmin(HttpRequest request, Func<SqlConnection, SignedIn, Task<IResult>> work) =>
     As(request, false, async (db, who) => who.Role == "admin" ? await work(db, who) : Results.StatusCode(403));
@@ -224,6 +233,7 @@ app.MapPut("/api/docs/{name}", (HttpRequest r, string name, SaveBody b) => As(r,
     }
     catch (SqlException e) when (e.Number is 2627 or 2601) { return Results.Conflict(); }
     var before = (await Documents.Read(db, tx, name))?.Doc;
+    if (name == "master.json") await Years.RequireClosedBills(db, tx, before, doc);
     await Documents.Write(db, tx, name, doc);
     var at = DateTime.UtcNow;
     var save = await Documents.Log(db, tx, name, at, who.User, b.Message, b.Text);

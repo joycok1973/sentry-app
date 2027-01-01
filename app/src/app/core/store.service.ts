@@ -1,10 +1,12 @@
+import { Money, partyLines } from './parties';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { ConfigService, DEFAULT_MAINTENANCE } from './config.service';
 import { ApiService, AuthError, ConflictError, FinYear, Me, NetworkError, Role } from './api.service';
-import { BankTxn, Demand, Flat, FyData, Invoice, Ledger, Master, OpeningBal, Rec, Vendor } from './models';
+import { BankTxn, Demand, Fd, Flat, FyData, Invoice, Ledger, Master, OpeningBal, Rec, Split, Vendor } from './models';
+import { Side } from './models';
 import { canon, mergeDoc } from './merge';
 import { newFy, newMaster } from './seed';
-import { buildLines, carryForwardLines } from './ledger-engine';
+import { buildLines, carryForwardLines, primaryBank } from './ledger-engine';
 import { ParsedStatement } from './statement-parser';
 import { payerKeys, suggest } from './tagging';
 import { VersionService } from './version.service';
@@ -63,17 +65,45 @@ export class Store {
     .sort((a, b) => a.name.localeCompare(b.name)));
   /** Other years' entries, read when vendor balances are shown: what is owed does not restart each year. */
   private readonly otherYears = signal<FyData[] | null>(null);
-  /** Payments linked to a vendor in every year, or null until the other years have been read. */
-  readonly vendorPayments = computed(() => {
+  /** Money in and out that belongs to a party, in every year, or null until the other years have been read. */
+  readonly vendorPayments = computed<Money[] | null>(() => {
     const other = this.otherYears(), cur = this.fy();
     if (!other || !cur) return null;
+    const ledgers = this.ledgerMap();
+    const mine = (ledgerId: string | undefined, vendorId: string | undefined) => !!vendorId || !!(ledgerId && ledgers.get(ledgerId)?.party);
     return [...other.filter(d => d.fy !== cur.fy), cur].flatMap(d => [
-      ...d.bankTxns.filter(t => !t.deleted && t.vendorId && t.debit > 0)
-        .map(t => ({ vendorId: t.vendorId!, date: t.date, amount: t.debit, text: t.narration || t.reference, mode: 'Bank' })),
-      ...d.manualTxns.filter(t => !t.deleted && t.vendorId && t.type === 'expense')
-        .map(t => ({ vendorId: t.vendorId!, date: t.date, amount: t.amount, text: t.narration, mode: 'Cash' })),
+      ...d.bankTxns.filter(t => !t.deleted).flatMap(t => {
+        const ledgerId = t.status === 'tagged' ? t.ledgerId : undefined;
+        if (!mine(ledgerId, t.vendorId)) return [];
+        const base = { vendorId: t.vendorId, ledgerId, date: t.date, out: t.debit > 0, text: t.narration || t.reference, mode: 'Bank' as const };
+        return t.splits?.length ? t.splits.map(s => ({ ...base, vendorId: s.vendorId, flatNo: s.flatNo, amount: s.amount })) : [{ ...base, flatNo: t.flatNo, amount: t.debit || t.credit }];
+      }),
+      ...d.manualTxns.filter(t => !t.deleted && mine(t.ledgerId, t.vendorId))
+        .flatMap(t => {
+          const base = { vendorId: t.vendorId, flatNo: t.flatNo, ledgerId: t.ledgerId, date: t.date, amount: t.amount, out: t.type === 'expense', text: t.narration, mode: 'Cash' as const };
+          return t.splits?.length ? t.splits.map(s => ({ ...base, vendorId: s.vendorId, flatNo: s.flatNo, amount: s.amount })) : [base];
+        }),
     ]);
   });
+  /** The open year's receivable and payable accounts, party by party. */
+  readonly partyLines = computed(() => partyLines(this.lines(), this.ledgerMap()));
+  partyName(key: string) {
+    const id = key.slice(2);
+    return key.startsWith('v:') ? this.vendorName(id) : key ? 'Flat ' + id : '';
+  }
+  /** Accounts a bill of this kind can be kept in; flats can also be billed on the MMC account. */
+  partyAccounts(side: Side, flat = false) {
+    return (this.master()?.ledgers ?? []).filter(l => !l.deleted && l.active && (l.party === side || (flat && side === 'receivable' && l.id === 'MAINT_RECV')));
+  }
+  /** Books made before receivables and payables get one account of each. */
+  ensurePartyAccounts() {
+    const add = [
+      { id: 'AP_SUPPLIERS', name: 'Supplier Payables', type: 'liability' as const, group: 'Current Liabilities', party: 'payable' as const },
+      { id: 'AR_OTHERS', name: 'Other Receivables', type: 'asset' as const, group: 'Receivables', party: 'receivable' as const },
+    ].filter(a => !(this.master()?.ledgers ?? []).some(l => l.id === a.id || (!l.deleted && l.party === a.party)));   // never over one already there
+    if (!add.length || !this.canEdit()) return;
+    this.editMaster('Receivable and payable accounts', m => { for (const a of add) this.upsert(m.ledgers, { ...a, code: a.id, active: true, rev: 0, updatedAt: '', updatedBy: '' }); });
+  }
   async loadVendorPayments() {
     const docs = await Promise.all(this.years().map(async y => {
       const r = await this.api.getFile(`fy-${y.fy}.json`, true);
@@ -81,9 +111,40 @@ export class Store {
     }));
     this.otherYears.set(docs.filter(d => !!d));
   }
+  /** "Flat" and "Other", then the ones added here. */
+  readonly subTypes = computed<string[]>(() => {
+    let added: string[] = [];
+    try { added = JSON.parse(String(this.master()?.settings?.['partySubTypes'] ?? '[]')); } catch { /* none */ }
+    return ['Flat', 'Other', ...added];
+  });
+  addSubType(name: string) {
+    const added = [...this.subTypes().slice(2), name];
+    this.editMaster('Party sub type', m => { m.settings = { ...m.settings, partySubTypes: JSON.stringify(added) }; });
+  }
+  /** An opening balance of this party in any year. Other years count once they have been read. */
+  vendorHasOpening(id: string) {
+    const cur = this.fy();
+    return [...(this.otherYears() ?? []).filter(d => d.fy !== cur?.fy), cur].some(d => d?.openingBalances?.some(o => !o.deleted && o.vendorId === id));
+  }
+  /** Whether any year has an entry, opening balance or bill under this account. */
+  accountUsed(id: string) {
+    const cur = this.fy();
+    return [...(this.otherYears() ?? []).filter(d => d.fy !== cur?.fy), cur].some(d => !!d && (
+      d.bankTxns.some(t => !t.deleted && t.ledgerId === id) || d.manualTxns.some(t => !t.deleted && t.ledgerId === id)
+      || d.openingBalances.some(o => !o.deleted && o.ledgerId === id && (!!o.debit || !!o.credit))))
+      || this.invoices().some(i => i.accountId === id || i.headId === id);
+  }
+  /** Takes a deposit and its account off the books, with anything that would tag to that account by itself. */
+  removeDeposit(fd: Fd) {
+    this.editMaster('Delete deposit', m => {
+      this.remove(m.fds, fd.id); this.remove(m.ledgers, fd.ledgerId);
+      for (const r of m.rules.filter(x => x.ledgerId === fd.ledgerId)) this.remove(m.rules, r.id);
+      for (const p of m.payerMap.filter(x => x.ledgerId === fd.ledgerId)) this.remove(m.payerMap, p.id);
+    });
+  }
   vendorName(id?: string) { return this.vendors().find(v => v.id === id)?.name ?? ''; }
-  saveVendor(v: Vendor) { this.editMaster('Vendor', m => this.upsert(m.vendors ??= [], v)); }
-  removeVendor(id: string) { this.editMaster('Delete vendor', m => this.remove(m.vendors ?? [], id)); }
+  saveVendor(v: Vendor) { this.editMaster('Party', m => this.upsert(m.vendors ??= [], v)); }
+  removeVendor(id: string) { this.editMaster('Delete party', m => this.remove(m.vendors ?? [], id)); }
   /** Links a bank payment to a vendor, or removes the link. */
   setVendor(id: string, vendorId: string | undefined) {
     const cur = this.fy()!.bankTxns.find(x => x.id === id);
@@ -286,7 +347,8 @@ export class Store {
   // ---------- domain actions ----------
   importStatement(p: ParsedStatement, fileName: string, fileHash: string, autoTag = true): ImportSummary {
     const fy = this.fy()!, master = this.master()!, label = this.fyLabel(), sm = this.cfg().fyStartMonth;
-    const seen = new Set(fy.bankTxns.map(t => t.fp));
+    const bankLedgerId = primaryBank(master);   // the one place to choose the bank, once there is more than one
+    const seen = new Set(fy.bankTxns.filter(t => (t.bankLedgerId || bankLedgerId) === bankLedgerId).map(t => t.fp));
     const importId = uuid();
     const fresh: BankTxn[] = [];
     let dup = 0, other = 0;
@@ -296,7 +358,7 @@ export class Store {
       if (seen.has(fp)) { dup++; continue; }
       seen.add(fp);
       const bt: BankTxn = {
-        id: uuid(), fp, importId, date: t.date, chqNo: t.chqNo, reference: t.narration, narration: t.narration, cod: t.cod,
+        id: uuid(), fp, importId, bankLedgerId, date: t.date, chqNo: t.chqNo, reference: t.narration, narration: t.narration, cod: t.cod,
         debit: t.debit, credit: t.credit, balance: t.balance, status: 'untagged', rev: 0, updatedAt: '', updatedBy: '',
       };
       bt.payerKey = payerKeys(bt)[0];
@@ -308,7 +370,7 @@ export class Store {
       const s = suggest(t, master, history);
       if (s) { t.suggestedLedgerId = s.ledgerId; t.suggestedFlatNo = s.flatNo; t.confidence = s.confidence; t.reason = s.reason; }
       // tag straight away when it matches something tagged before with high confidence (and a flat is known where one is needed)
-      if (autoTag && s && s.confidence >= 0.9 && (!master.ledgers.find(l => l.id === s.ledgerId)?.isFlatLedger || s.flatNo || s.noFlatOk)) {
+      if (autoTag && s && s.confidence >= 0.9 && !master.ledgers.find(l => l.id === s.ledgerId)?.party && (!master.ledgers.find(l => l.id === s.ledgerId)?.isFlatLedger || s.flatNo || s.noFlatOk)) {
         t.ledgerId = s.ledgerId; t.flatNo = s.flatNo; t.status = 'tagged'; t.tagSource = 'auto'; autoTagged++;
       }
       if (/^CHARGES FOR/i.test(t.reference)) {   // pair a bank charge with the adjacent NEFT
@@ -326,7 +388,7 @@ export class Store {
       this.editFy(`Import statement ${p.periodFrom ?? ''} to ${p.periodTo ?? ''} (${fresh.length} new)`, d => {
         for (const t of fresh) this.upsert(d.bankTxns, t);
         this.upsert(d.imports, {
-          id: importId, fileName, fileHash, periodFrom: p.periodFrom, periodTo: p.periodTo,
+          id: importId, bankLedgerId, fileName, fileHash, periodFrom: p.periodFrom, periodTo: p.periodTo,
           openingBal: p.openingBalance, closingBal: p.closingBalance,
           totalDr: p.txns.reduce((s, t) => s + t.debit, 0), totalCr: p.txns.reduce((s, t) => s + t.credit, 0),
           newCount: fresh.length, dupCount: dup, skippedCount: other, by: this.user(), at: new Date().toISOString(),
@@ -397,7 +459,7 @@ export class Store {
     this.setOpening('MAINT_RECV', flatNo, amount > 0 ? amount : 0, amount < 0 ? -amount : 0);
   }
 
-  // ---------- invoices (memo list, not posted to the books) ----------
+  // ---------- receivable and payable bills ----------
   async saveInvoice(rec: Invoice, newFiles: PreparedFile[]): Promise<void> {
     if (await this.ver.outdated()) throw new Error('Update the app before saving');
     const uploaded = [];
@@ -407,17 +469,17 @@ export class Store {
       uploaded.push(toAttachment(f, path));
     }
     rec.attachments = [...rec.attachments, ...uploaded];
-    this.editMaster(`Invoice ${rec.vendor} ${rec.reference}`.trim(), m => { m.invoices ??= []; this.upsert(m.invoices, rec); });
+    this.editMaster(`Bill ${rec.vendor} ${rec.reference}`.trim(), m => { m.invoices ??= []; this.upsert(m.invoices, rec); });
   }
-  removeInvoice(id: string) { this.editMaster('Delete invoice', m => this.remove(m.invoices ?? [], id)); }
+  removeInvoice(id: string) { this.editMaster('Delete bill', m => this.remove(m.invoices ?? [], id)); }
   attachmentBlob(path: string) { return this.api.getBlob(path); }
 
-  /** One bank entry shared by several flats (e.g. one owner paying for two flats with a single transfer). */
-  tagSplit(id: string, ledgerId: string, splits: { flatNo: string; amount: number }[]) {
-    this.editFy('Split payment across flats', d => {
+  /** One bank entry shared by several parties (e.g. one owner paying for two flats with a single transfer). */
+  tagSplit(id: string, ledgerId: string, splits: Split[]) {
+    this.editFy('Split payment', d => {
       const t = d.bankTxns.find(x => x.id === id);
       if (!t) return;
-      t.ledgerId = ledgerId; t.flatNo = undefined; t.splits = splits.filter(s => s.amount > 0);
+      t.ledgerId = ledgerId; t.flatNo = undefined; t.vendorId = undefined; t.splits = splits.filter(s => s.amount > 0);
       t.status = 'tagged'; t.tagSource = 'manual'; this.stamp(t);
     });
   }
@@ -425,22 +487,24 @@ export class Store {
   untag(id: string) {
     this.editFy('Clear tag', d => {
       const t = d.bankTxns.find(x => x.id === id);
-      if (t) { t.status = 'untagged'; t.ledgerId = undefined; t.flatNo = undefined; t.splits = undefined; this.stamp(t); }
+      if (t) { t.status = 'untagged'; t.ledgerId = undefined; t.flatNo = undefined; t.vendorId = undefined; t.splits = undefined; this.stamp(t); }
     });
   }
 
-  setOpening(ledgerId: string, flatNo: string | undefined, debit: number, credit: number) {
-    const id = `ob-${ledgerId}-${flatNo ?? ''}`;
+  private openingId(ledgerId: string, flatNo?: string, vendorId?: string) { return `ob-${ledgerId}-${flatNo ?? (vendorId ? 'v-' + vendorId : '')}`; }
+  setOpening(ledgerId: string, flatNo: string | undefined, debit: number, credit: number, vendorId?: string) {
+    const id = this.openingId(ledgerId, flatNo, vendorId);
     this.editFy('Opening balance', d => {
       const ex = d.openingBalances.find(o => o.id === id);
       if (!debit && !credit) { if (ex) this.remove(d.openingBalances, id); return; }
-      const rec: OpeningBal = ex ?? { id, ledgerId, flatNo, debit: 0, credit: 0, rev: 0, updatedAt: '', updatedBy: '' };
+      const rec: OpeningBal = ex ?? { id, ledgerId, flatNo, vendorId, debit: 0, credit: 0, rev: 0, updatedAt: '', updatedBy: '' };
       rec.debit = debit; rec.credit = credit; rec.deleted = false;
       this.upsert(d.openingBalances, rec);
     });
   }
-  openingOf(ledgerId: string, flatNo?: string) {
-    return this.fy()?.openingBalances.find(o => !o.deleted && o.id === `ob-${ledgerId}-${flatNo ?? ''}`);
+  openingOf(ledgerId: string, flatNo?: string, vendorId?: string) {
+    const id = this.openingId(ledgerId, flatNo, vendorId);
+    return this.fy()?.openingBalances.find(o => !o.deleted && o.id === id);
   }
 
   generateDemands(uptoMonth: string): number {
@@ -475,9 +539,9 @@ export class Store {
       // the closing balances already include what the dated records stood for
       for (const due of d.flatDues) if (!due.deleted) this.remove(d.flatDues, due.id);
       for (const c of rows) {
-        const id = `ob-${c.ledgerId}-${c.flatNo ?? ''}`;
+        const id = this.openingId(c.ledgerId, c.flatNo, c.vendorId);
         const ex = d.openingBalances.find(o => o.id === id);
-        this.upsert(d.openingBalances, { id, ledgerId: c.ledgerId, flatNo: c.flatNo, debit: c.debit, credit: c.credit, rev: ex?.rev ?? 0, updatedAt: '', updatedBy: '' });
+        this.upsert(d.openingBalances, { id, ledgerId: c.ledgerId, flatNo: c.flatNo, vendorId: c.vendorId, debit: c.debit, credit: c.credit, rev: ex?.rev ?? 0, updatedAt: '', updatedBy: '' });
       }
     });
     return rows.length;

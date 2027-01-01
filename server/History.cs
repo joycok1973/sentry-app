@@ -29,7 +29,7 @@ CREATE INDEX IX_ChangeLog_At ON [ChangeLog] (At);";
     {
         ("bankTxns", "Bank entry"), ("manualTxns", "Manual entry"), ("openingBalances", "Opening balance"), ("flatDues", "Dated flat dues"),
         ("demands", "Maintenance demand"), ("imports", "Statement upload"), ("ledgers", "Account head"), ("flats", "Flat"),
-        ("vendors", "Vendor"), ("invoices", "Invoice"), ("fds", "Fixed deposit"), ("bankAccounts", "Bank account"),
+        ("vendors", "Party"), ("invoices", "Receivable/payable"), ("fds", "Deposit"), ("bankAccounts", "Bank account"),
     };
     private static readonly (string Key, string Label)[] Fields =
     {
@@ -37,13 +37,13 @@ CREATE INDEX IX_ChangeLog_At ON [ChangeLog] (At);";
         ("debit", "debit"), ("credit", "credit"), ("date", "date"), ("name", "name"), ("active", "active"), ("group", "group"), ("type", "type"),
         ("ownerName", "owner"), ("tenantName", "tenant"), ("ownerMobile", "owner mobile"), ("ownerContact", "owner contact"),
         ("tenantMobile", "tenant mobile"), ("tenantContact", "tenant contact"), ("monthlyMaintenance", "monthly maintenance"),
-        ("status", "status"), ("reference", "reference"), ("vendor", "vendor"), ("vendorId", "linked vendor"), ("address", "address"), ("contacts", "contacts"), ("gstin", "GSTIN"), ("notes", "notes"), ("paidDate", "paid date"), ("paidNote", "paid note"),
-        ("mode", "mode"), ("principal", "principal"), ("rate", "rate"), ("maturityDate", "maturity date"), ("attachments", "attachments"),
+        ("status", "status"), ("reference", "reference"), ("vendor", "vendor"), ("vendorId", "linked party"), ("kind", "receivable or payable"), ("accountId", "receivable/payable account"), ("headId", "income/expense head"), ("party", "used for"), ("shows", "parties shown"), ("subType", "sub type"), ("address", "address"), ("contacts", "contacts"), ("gstin", "GSTIN"), ("notes", "notes"), ("paidDate", "paid date"), ("paidNote", "paid note"),
+        ("mode", "mode"), ("principal", "principal"), ("rate", "rate"), ("maturityDate", "maturity date"), ("maturityAmount", "maturity amount"), ("instalment", "monthly instalment"), ("attachments", "attachments"),
     };
     private static readonly Dictionary<string, string> Settings = new()
     {
         ["appTitle"] = "full name", ["tenantName"] = "short name", ["defaultMaintenance"] = "usual monthly maintenance",
-        ["fyStartMonth"] = "financial year start month",
+        ["fyStartMonth"] = "financial year start month", ["partySubTypes"] = "party sub types",
     };
     private static readonly HashSet<string> Money = new() { "amount", "debit", "credit", "monthlyMaintenance", "principal" };
 
@@ -97,17 +97,21 @@ CREATE INDEX IX_ChangeLog_At ON [ChangeLog] (At);";
         v?.GetValueKind() == JsonValueKind.Number && decimal.TryParse(v.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var p) ? p / 100 : null;
     private static string Inr(decimal? v) => "₹" + (v ?? 0).ToString("N2", CultureInfo.GetCultureInfo("en-IN"));
 
+    /// <summary>The flat or party a share of a split entry belongs to.</summary>
+    private static string? Who(JsonObject share, IReadOnlyDictionary<string, string> names) =>
+        Text(share["vendorId"]) is { Length: > 0 } id ? names.GetValueOrDefault(id, id) : Text(share["flatNo"]);
+
     private static string? Show(string field, JsonNode? v, IReadOnlyDictionary<string, string> ledgers)
     {
         if (v is JsonArray items)
             return items.Count == 0 ? null : string.Join(", ", items.OfType<JsonObject>().Select(i =>
-                field == "splits" ? $"{Text(i["flatNo"])} {Inr(Rupees(i["amount"]))}"
-                : field == "contacts" ? string.Join(" ", new[] { Text(i["name"]), Text(i["phone"]), Text(i["email"]) }.Where(x => !string.IsNullOrEmpty(x)))
+                field == "splits" ? $"{Who(i, ledgers)} {Inr(Rupees(i["amount"]))}"
+                : field == "contacts" ? string.Join(" ", new[] { Text(i["role"]) is "other" ? null : Text(i["role"]), Text(i["name"]), Text(i["phone"]), Text(i["phone2"]), Text(i["email"]) }.Where(x => !string.IsNullOrEmpty(x)))
                 : Text(i["name"])));
         if (Money.Contains(field) && Rupees(v) is { } amount) return Inr(amount);
         var text = Text(v);
         if (string.IsNullOrEmpty(text)) return null;
-        if (field is "ledgerId" or "vendorId") return ledgers.GetValueOrDefault(text, text);
+        if (field is "ledgerId" or "vendorId" or "accountId" or "headId") return ledgers.GetValueOrDefault(text, text);
         return text is "true" ? "yes" : text is "false" ? "no" : text;
     }
 
@@ -136,7 +140,7 @@ CREATE INDEX IX_ChangeLog_At ON [ChangeLog] (At);";
     public static async Task<Dictionary<string, string>> Ledgers(SqlConnection db, SqlTransaction? tx)
     {
         var names = new Dictionary<string, string>();
-        await using var cmd = Sql.Command(db, tx, "SELECT Id,Name FROM [Ledger] WHERE Name IS NOT NULL UNION ALL SELECT Id,Name FROM [Vendor] WHERE Name IS NOT NULL");
+        await using var cmd = Sql.Command(db, tx, "SELECT Id,Name FROM [Ledger] WHERE Name IS NOT NULL UNION ALL SELECT Id,Name FROM [Party] WHERE Name IS NOT NULL");
         await using var r = await cmd.ExecuteReaderAsync();
         while (await r.ReadAsync()) names[r.GetString(0)] = r.GetString(1);
         return names;

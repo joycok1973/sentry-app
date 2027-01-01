@@ -1,24 +1,36 @@
-import { FyData, Flat, Ledger, Line, Master } from './models';
+import { FyData, Flat, Ledger, Line, Master, Split } from './models';
 
 export const SYS = { BANK: 'BANK', CASH: 'CASH', RECV: 'MAINT_RECV', INC: 'MAINT_INC', SUSP: 'SUSPENSE', FUND: 'FUND' };
+
+/** The account head of the first bank account: where an entry that names no bank belongs. */
+export const primaryBank = (master: Master) => master.bankAccounts.find(b => !b.deleted)?.ledgerId ?? SYS.BANK;
 
 /** Derives every double-entry journal line from the source records. Nothing here is stored. */
 export function buildLines(master: Master, fy: FyData, fyFrom: string): Line[] {
   const out: Line[] = [];
-  const bank = master.bankAccounts.find(b => !b.deleted)?.ledgerId ?? SYS.BANK;
+  const first = primaryBank(master);
   const live = <T extends { deleted?: boolean }>(a: T[]) => a.filter(x => !x.deleted);
 
   /** Two balanced lines for one event; each carries the other ledger as its contra. */
   const post = (date: string, ref: Line['ref'], refId: string, reference: string, narration: string,
-    drLedger: string, drFlat: string | undefined, crLedger: string, crFlat: string | undefined, amount: number) => {
-    out.push({ date, ledgerId: drLedger, flatNo: drFlat, dr: amount, cr: 0, ref, refId, reference, narration, contraId: crLedger });
-    out.push({ date, ledgerId: crLedger, flatNo: crFlat, dr: 0, cr: amount, ref, refId, reference, narration, contraId: drLedger });
+    drLedger: string, drFlat: string | undefined, crLedger: string, crFlat: string | undefined, amount: number, vendorId?: string) => {
+    out.push({ date, vendorId, ledgerId: drLedger, flatNo: drFlat, dr: amount, cr: 0, ref, refId, reference, narration, contraId: crLedger });
+    out.push({ date, vendorId, ledgerId: crLedger, flatNo: crFlat, dr: 0, cr: amount, ref, refId, reference, narration, contraId: drLedger });
   };
 
   // opening balances (ledger-wise), with the difference parked in the General Fund
   let dr = 0, cr = 0;
+  /** An entry shared between parties posts one line for each, if the shares add up to it. */
+  const shares = (splits: Split[] | undefined, total: number, nar: string, flatNo?: string, vendorId?: string) =>
+    splits?.length && splits.reduce((s, x) => s + x.amount, 0) === total
+      ? splits.map(x => {
+        const who = x.flatNo ? 'flat ' + x.flatNo : master.vendors?.find(v => v.id === x.vendorId)?.name ?? 'party';
+        return { flatNo: x.flatNo, vendorId: x.vendorId, amount: x.amount, nar: `${nar} (${who}: ${(x.amount / 100).toFixed(2)} of ${(total / 100).toFixed(2)})` };
+      })
+      : [{ flatNo, vendorId, amount: total, nar }];
+
   for (const o of live(fy.openingBalances)) {
-    out.push({ date: fyFrom, ledgerId: o.ledgerId, flatNo: o.flatNo, dr: o.debit, cr: o.credit, ref: 'opening', refId: o.id, reference: '', narration: 'Opening balance' });
+    out.push({ date: fyFrom, ledgerId: o.ledgerId, flatNo: o.flatNo, vendorId: o.vendorId, dr: o.debit, cr: o.credit, ref: 'opening', refId: o.id, reference: '', narration: 'Opening balance' });
     dr += o.debit; cr += o.credit;
   }
   if (dr !== cr) {
@@ -32,22 +44,30 @@ export function buildLines(master: Master, fy: FyData, fyFrom: string): Line[] {
   }
 
   for (const t of live(fy.bankTxns)) {
+    const bank = t.bankLedgerId || first;
     const l = t.status === 'tagged' && t.ledgerId ? t.ledgerId : SYS.SUSP;
     const flatNo = t.status === 'tagged' ? t.flatNo : undefined;
     const ref = t.reference ?? t.narration, nar = t.narration || ref;
     const total = t.credit || t.debit;
-    const parts = t.status === 'tagged' && t.splits?.length && t.splits.reduce((s, x) => s + x.amount, 0) === total
-      ? t.splits.map(x => ({ flatNo: x.flatNo as string | undefined, amount: x.amount, nar: `${nar} (flat ${x.flatNo}: ${(x.amount / 100).toFixed(2)} of ${(total / 100).toFixed(2)})` }))
-      : [{ flatNo, amount: total, nar }];
+    const parts = shares(t.status === 'tagged' ? t.splits : undefined, total, nar, flatNo, t.status === 'tagged' ? t.vendorId : undefined);
     for (const p of parts) {
-      if (t.credit) post(t.date, 'bank', t.id, ref, p.nar, bank, undefined, l, p.flatNo, p.amount);
-      if (t.debit) post(t.date, 'bank', t.id, ref, p.nar, l, p.flatNo, bank, undefined, p.amount);
+      if (t.credit) post(t.date, 'bank', t.id, ref, p.nar, bank, undefined, l, p.flatNo, p.amount, p.vendorId);
+      if (t.debit) post(t.date, 'bank', t.id, ref, p.nar, l, p.flatNo, bank, undefined, p.amount, p.vendorId);
     }
   }
   for (const m of live(fy.manualTxns)) {
-    const pay = m.mode === 'cash' ? SYS.CASH : bank;
-    if (m.type === 'income') post(m.date, 'manual', m.id, '', m.narration, pay, undefined, m.ledgerId, m.flatNo, m.amount);
-    else post(m.date, 'manual', m.id, '', m.narration, m.ledgerId, m.flatNo, pay, undefined, m.amount);
+    const pay = m.mode === 'cash' ? SYS.CASH : m.bankLedgerId || first;
+    for (const p of shares(m.splits, m.amount, m.narration, m.flatNo, m.vendorId)) {
+      if (m.type === 'income') post(m.date, 'manual', m.id, '', p.nar, pay, undefined, m.ledgerId, p.flatNo, p.amount, p.vendorId);
+      else post(m.date, 'manual', m.id, '', p.nar, m.ledgerId, p.flatNo, pay, undefined, p.amount, p.vendorId);
+    }
+  }
+  // receivable and payable bills dated in this year; entries without an account and head are memos and post nothing
+  const next = `${+fyFrom.slice(0, 4) + 1}${fyFrom.slice(4)}`;
+  for (const b of live(master.invoices ?? [])) {
+    if (!b.accountId || !b.headId || b.date < fyFrom || b.date >= next) continue;
+    if (b.kind === 'receivable') post(b.date, 'bill', b.id, b.reference, b.narration || b.vendor, b.accountId, b.flatNo, b.headId, undefined, b.amount, b.vendorId);
+    else post(b.date, 'bill', b.id, b.reference, b.narration || b.vendor, b.headId, undefined, b.accountId, b.flatNo, b.amount, b.vendorId);
   }
   for (const d of live(fy.demands)) {
     post(d.month + '-01', 'demand', d.id, '', 'Maintenance ' + d.month, SYS.RECV, d.flatNo, SYS.INC, undefined, d.amount);
@@ -128,7 +148,7 @@ export function flatOutstanding(master: Master, lines: Line[], to: string): Flat
     for (const l of lines) {
       if (l.ledgerId !== SYS.RECV || l.flatNo !== flat.flatNo || l.date > to) continue;
       if (l.ref === 'opening' || l.ref === 'flatdue') { opening += l.dr - l.cr; advanceIn += Math.max(0, l.cr - l.dr); }
-      else if (l.ref === 'demand') demanded += l.dr - l.cr;
+      else if (l.ref === 'demand' || l.ref === 'bill') demanded += l.dr - l.cr;
       else received += l.cr - l.dr;
     }
     const outstanding = opening + demanded - received;
@@ -138,22 +158,25 @@ export function flatOutstanding(master: Master, lines: Line[], to: string): Flat
 }
 
 /** Closing opening-lines for the next FY (balance-sheet ledgers carried; surplus folded into the fund). */
-export function carryForwardLines(master: Master, lines: Line[]): { ledgerId: string; flatNo?: string; debit: number; credit: number }[] {
-  const types = new Map(master.ledgers.map(l => [l.id, l.type]));
+export function carryForwardLines(master: Master, lines: Line[]): { ledgerId: string; flatNo?: string; vendorId?: string; debit: number; credit: number }[] {
+  const ledgers = new Map(master.ledgers.map(l => [l.id, l]));
   const net = new Map<string, number>();
   let nominal = 0;
   for (const l of lines) {
-    const t = types.get(l.ledgerId);
+    const led = ledgers.get(l.ledgerId), t = led?.type;
     if (t === 'income' || t === 'expense') { nominal += l.dr - l.cr; continue; }
-    const k = l.ledgerId + '|' + (l.ledgerId === SYS.RECV ? l.flatNo ?? '' : '');
+    // MMC and the receivable and payable accounts go into the new year party by party
+    const apart = l.ledgerId === SYS.RECV || !!led?.party;
+    const k = [l.ledgerId, apart ? l.flatNo ?? '' : '', apart && !l.flatNo ? l.vendorId ?? '' : ''].join('|');
     net.set(k, (net.get(k) ?? 0) + l.dr - l.cr);
   }
-  if (nominal) net.set(SYS.FUND + '|', (net.get(SYS.FUND + '|') ?? 0) + nominal);
-  const out: { ledgerId: string; flatNo?: string; debit: number; credit: number }[] = [];
+  const fund = SYS.FUND + '||';
+  if (nominal) net.set(fund, (net.get(fund) ?? 0) + nominal);
+  const out: { ledgerId: string; flatNo?: string; vendorId?: string; debit: number; credit: number }[] = [];
   for (const [k, n] of net) {
     if (n === 0) continue;
-    const [ledgerId, flatNo] = k.split('|');
-    out.push({ ledgerId, flatNo: flatNo || undefined, debit: n > 0 ? n : 0, credit: n < 0 ? -n : 0 });
+    const [ledgerId, flatNo, vendorId] = k.split('|');
+    out.push({ ledgerId, flatNo: flatNo || undefined, vendorId: vendorId || undefined, debit: n > 0 ? n : 0, credit: n < 0 ? -n : 0 });
   }
   return out;
 }

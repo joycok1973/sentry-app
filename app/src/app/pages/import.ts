@@ -91,6 +91,25 @@ import { dispDate, money } from '../core/utils';
           </div>
         }
       }
+
+      @if (!parsed()) {
+        <h3 style="margin:16px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)">Past uploads · {{ store.fyLabel() }}</h3>
+        <div class="list">
+          @for (u of uploads().slice(0, shown()); track u.id) {
+            <div class="item" style="cursor:default">
+              <div class="main" style="word-break:break-word"><div class="t" style="white-space:normal">{{ u.fileName }}</div>
+                <div class="s" style="white-space:normal">{{ when(u.at) }} by {{ u.by }}</div>
+                @if (u.periodFrom) { <div class="s">Period {{ dd(u.periodFrom) }} – {{ dd(u.periodTo!) }}</div> }
+                <div class="s" style="white-space:normal">Debit ₹{{ fmt(u.totalDr) }} · Credit ₹{{ fmt(u.totalCr) }}</div>
+                <div class="s" style="white-space:normal">{{ u.newCount }} added@if (u.dupCount) { · {{ u.dupCount }} already there }@if (u.skippedCount) { · {{ u.skippedCount }} of another year }</div>
+              </div>
+            </div>
+          } @empty { <div class="empty">No statements uploaded in this year yet.</div> }
+        </div>
+        @if (uploads().length > shown()) {
+          <button type="button" class="btn ghost block" (click)="shown.set(shown() + 5)">Show more ({{ uploads().length - shown() }} older)</button>
+        }
+      }
     </div>
   `,
 })
@@ -101,6 +120,11 @@ export class ImportPage {
   busy = signal(false); error = signal(''); fileName = signal('');
   parsed = signal<ParsedStatement | null>(null); done = signal<ImportSummary | null>(null);
   private hash = '';
+  /** The statements uploaded into this year, latest first. */
+  uploads = computed(() => (this.store.fy()?.imports ?? []).filter(i => !i.deleted).sort((a, b) => b.at.localeCompare(a.at)));
+  /** How many of them are on screen. */
+  shown = signal(5);
+  when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
   sumDr = computed(() => this.parsed()?.txns.reduce((s, t) => s + t.debit, 0) ?? 0);
   sumCr = computed(() => this.parsed()?.txns.reduce((s, t) => s + t.credit, 0) ?? 0);
   rowWarnings = computed(() => (this.parsed()?.txns ?? []).filter(t => t.warning).map(t => `${dispDate(t.date)} ${t.narration.slice(0, 30)}: ${t.warning}`));

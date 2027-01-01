@@ -20,10 +20,13 @@ public static class Backup
         var reports = new JsonArray();
         foreach (var head in await DuesReports.List(db, tx))
             reports.Add((JsonNode?)await DuesReports.Get(db, (int)head!["id"]!, tx));
+        var saved = new JsonArray();
+        foreach (var head in await SavedReports.List(db, tx))
+            saved.Add((JsonNode?)await SavedReports.Get(db, (int)head!["id"]!, tx));
         return new JsonObject
         {
             ["format"] = Format, ["version"] = 1, ["code"] = code, ["takenAt"] = DateTime.UtcNow.ToString("o"),
-            ["docs"] = docs, ["files"] = files, ["duesReports"] = reports,
+            ["docs"] = docs, ["files"] = files, ["duesReports"] = reports, ["savedReports"] = saved,
         };
     }
 
@@ -84,9 +87,10 @@ public static class Backup
                 await Sql.Run(db, tx, "INSERT INTO [StoredFile] (Path,Content) VALUES (@p,@c)", ("@p", path), ("@c", Convert.FromBase64String((string)content!)));
             }
             if (backup["duesReports"] is JsonArray reports) await DuesReports.Restore(db, tx, reports);
+            if (backup["savedReports"] is JsonArray others) await SavedReports.Restore(db, tx, others);
             await tx.CommitAsync();
         }
-        catch (Exception e) when (e is InvalidOperationException or FormatException or OverflowException or KeyNotFoundException or ArgumentException or SqlException)
+        catch (Exception e) when (e is InvalidOperationException or FormatException or OverflowException or KeyNotFoundException or ArgumentException or System.Text.Json.JsonException or SqlException)
         {
             throw new InvalidDataException("The backup file is damaged; nothing was changed. " + e.Message);
         }

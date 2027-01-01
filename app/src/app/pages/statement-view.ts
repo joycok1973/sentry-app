@@ -69,7 +69,7 @@ export class StatementView {
   @Output() rowClick = new EventEmitter<StmtRow>();
   fmt = money; dd = dispDate;
   picked = signal(-1);
-  clickable = (r: StmtRow) => r.ref === 'bank' || r.ref === 'manual' || r.ref === 'flatdue';
+  clickable = (r: StmtRow) => r.ref === 'bank' || r.ref === 'manual' || r.ref === 'flatdue' || r.ref === 'bill';
   hasStatus = () => this.st.rows.some(r => r.pending !== undefined);
   status = (r: StmtRow) => (r.pending === 0 ? 'Paid' : (r.pending ?? 0) < r.dr ? 'Part paid · pending ' + money(r.pending ?? 0) : 'Pending');
   bal = (n: number) => `${money(Math.abs(n))} ${n >= 0 ? 'Dr' : 'Cr'}`;

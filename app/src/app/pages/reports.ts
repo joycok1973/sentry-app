@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal, viewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ReportNav, ReportTab } from '../core/report-nav';
@@ -9,31 +10,36 @@ import { ApiService } from '../core/api.service';
 import { Ledger } from './ledger';
 import { Store } from '../core/store.service';
 import { balanceSheet, flatOutstanding, incomeExpenditure, trialBalance } from '../core/ledger-engine';
-import { downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils';
+import { captureCsv, downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils';
 import { ShareButtons } from '../core/share-buttons';
 
 
 @Component({
   selector: 'app-reports',
-  imports: [AppBar, FormsModule, RouterLink, Ledger, Sheet, ShareButtons],
+  imports: [AppBar, FormsModule, NgTemplateOutlet, RouterLink, Ledger, Sheet, ShareButtons],
   template: `
     <app-bar title="Reports" [backFn]="nav.canBack() ? stepBack : undefined">
-      <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
-      <button type="button" class="round-btn" (click)="print()" aria-label="Print" title="Print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 18H4v-7a2 2 0 012-2h12a2 2 0 012 2v7h-3M7 14h10v6H7z"/></svg></button>
-      <app-share [csv]="shareRows" [heading]="heading()" [text]="ownText()" />
+      @if (tab()!=='menu') {
+        <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+        <button type="button" class="round-btn" (click)="print()" aria-label="Print" title="Print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 18H4v-7a2 2 0 012-2h12a2 2 0 012 2v7h-3M7 14h10v6H7z"/></svg></button>
+        <app-share [csv]="shareRows" [heading]="heading()" [text]="ownText()" />
+      }
     </app-bar>
     <div class="page">
-      <div class="row-btns" style="margin-bottom:8px;align-items:center">
-        <span class="muted" style="font-size:12.5px">Tap an account name, flat or narration to open it</span>
-      </div>
-      <div class="seg">
-        <button [class.on]="tab()==='ledger'" (click)="tab.set('ledger')">Ledger</button>
-        <button [class.on]="tab()==='tb'" (click)="tab.set('tb')">Trial Bal.</button>
-        <button [class.on]="tab()==='pl'" (click)="tab.set('pl')">P&amp;L</button>
-        <button [class.on]="tab()==='bs'" (click)="tab.set('bs')">Bal. Sheet</button>
-        <button [class.on]="tab()==='fo'" (click)="tab.set('fo')">Flats Due</button>
-      </div>
-      @if (tab()==='ledger') { <app-ledger [(ledger)]="nav.lgLedger" [(flat)]="nav.lgFlat" [(from)]="nav.lgFrom" [(to)]="nav.lgTo" (entry)="openEntry($event)" /> } @else {
+      @if (tab()==='menu') {
+        <div class="list">
+          <a class="item" (click)="show('ledger')"><div class="main"><div class="t">Ledger</div><div class="s">Statement of one account or flat</div></div>›</a>
+          <a class="item" (click)="show('tb')"><div class="main"><div class="t">Trial balance</div><div class="s">Every account, debit and credit</div></div>›</a>
+          <a class="item" (click)="show('pl')"><div class="main"><div class="t">Income &amp; Expenditure</div><div class="s">Surplus or deficit for a period</div></div>›</a>
+          <a class="item" (click)="show('bs')"><div class="main"><div class="t">Balance sheet</div><div class="s">Funds, liabilities and assets</div></div>›</a>
+          <a class="item" (click)="show('fo')"><div class="main"><div class="t">Flats Due</div><div class="s">What each flat owes</div></div>›</a>
+          <a class="item" routerLink="/saved-dues"><div class="main"><div class="t">Saved reports</div><div class="s">Reports as they stood when saved</div></div>›</a>
+        </div>
+      } @else {
+      <h3 style="margin:0 0 4px">{{ title() }}</h3>
+      <p class="muted" style="margin:0 0 8px;font-size:12.5px">Tap an account name, flat or narration to open it</p>
+      @if (tab()==='ledger') { <app-ledger [(ledger)]="nav.lgLedger" [(flat)]="nav.lgFlat" [(from)]="nav.lgFrom" [(to)]="nav.lgTo" (entry)="openEntry($event)" />
+      <ng-container *ngTemplateOutlet="saveBar" /> } @else {
       <div class="row-btns" style="margin-bottom:12px;align-items:center">
         @if (tab()==='pl') {
           <select class="in" style="flex:1" [ngModel]="from()" (ngModelChange)="from.set($event)">
@@ -111,14 +117,19 @@ import { ShareButtons } from '../core/share-buttons';
                 <td class="num">{{ f0(foTotal('received') + foTotal('advanceIn')) }}</td><td class="num">{{ f0(foTotal('outstanding')) }}</td></tr>
             </tbody></table>
           </div>
-          <div class="row-btns bottom-bar">
-            @if (store.perm() !== 'read') { <button type="button" class="btn" (click)="askSave()">Save report</button> }
-            <a class="btn ghost" routerLink="/saved-dues">Saved reports</a>
-          </div>
         }
+      }
+      <ng-container *ngTemplateOutlet="saveBar" />
       }
       }
     </div>
+    <ng-template #saveBar>
+      @if (saveError() && !saving()) { <div class="banner err">{{ saveError() }}</div> }
+      <div class="row-btns bottom-bar">
+        @if (store.perm() !== 'read') { <button type="button" class="btn" [disabled]="busy()" (click)="tab() === 'fo' ? askSave() : saveTable()">Save report</button> }
+        <a class="btn ghost" routerLink="/saved-dues" [queryParams]="{ kind: savedKind() }">Saved reports</a>
+      </div>
+    </ng-template>
     @if (saving()) {
       <app-sheet (closed)="saving.set(false)">
         <h2 style="font-size:17px;margin-bottom:8px">Save flat dues report</h2>
@@ -152,6 +163,8 @@ export class Reports {
     if (!this.from()) this.from.set(this.store.range().from);
   }
   stepBack = () => this.nav.goBack();
+  show(tab: ReportTab) { this.nav.open(tab); window.scrollTo(0, 0); }
+  title() { return ({ menu: '', ledger: 'Ledger', tb: 'Trial balance', pl: 'Income & Expenditure', bs: 'Balance sheet', fo: 'Flats Due' })[this.tab()]; }
   drill(id: string) { this.nav.drillLedger(id, '', '', this.upto()); window.scrollTo(0, 0); }
   drillPl(id: string) {
     const f = this.from().slice(0, 7);
@@ -162,7 +175,8 @@ export class Reports {
   openEntry(r: StmtRow) {
     if (r.ref === 'bank') this.router.navigate(['/txns'], { queryParams: { open: r.refId } });
     else if (r.ref === 'manual') this.router.navigate(['/entry'], { queryParams: { id: r.refId } });
-    else if (r.ref === 'flatdue') this.router.navigate(['/old-dues'], { queryParams: { id: r.refId } });
+    else if (r.ref === 'flatdue') this.router.navigate(['/opening'], { queryParams: { account: 'MAINT_RECV', party: 'f:' + this.store.datedDues().find(d => d.id === r.refId)?.flatNo } });
+    else if (r.ref === 'bill') this.router.navigate(['/invoices'], { queryParams: { open: r.refId } });
   }
 
   private defaultMonth() {
@@ -256,6 +270,35 @@ export class Reports {
     finally { this.busy.set(false); }
   }
 
+  /** Saves the table on screen, the same rows its download has, and opens the saved copy. */
+  async saveTable() {
+    if (this.busy()) return;
+    this.busy.set(true); this.saveError.set('');
+    try {
+      await this.store.flush();
+      const rows = await captureCsv(() => this.csv());
+      if (!rows) throw new Error('There is nothing to save');
+      const { id } = await this.api.saveReport(this.savedTitle(), this.store.fyLabel(), rows.map(r => r.map(c => String(c ?? ''))));
+      this.router.navigate(['/saved-dues'], { queryParams: { rid: id } });
+    } catch (e) { this.saveError.set(e instanceof Error ? e.message : 'Could not save'); }
+    finally { this.busy.set(false); }
+  }
+  /** What Saved reports is filtered to when opened from this report. */
+  savedKind() { return ({ menu: '', ledger: 'Statement:', tb: 'Trial balance', pl: 'Income and expenditure', bs: 'Balance sheet', fo: 'dues' })[this.tab()]; }
+  /** The name it is listed under, with the period it covers. */
+  private savedTitle() {
+    const to = monthName(this.upto()), since = (m: string) => m ? `${monthName(m)} to ` : 'to ';
+    switch (this.tab()) {
+      case 'ledger': {
+        const from = this.nav.lgFrom(), until = this.nav.lgTo();
+        return this.heading() + (from || until ? ` (${from ? monthName(from) : 'start'} to ${until ? monthName(until) : 'year end'})` : ` (${this.store.fyLabel()})`);
+      }
+      case 'tb': return `Trial balance ${since(this.nav.tbFrom())}${to}`;
+      case 'pl': return `Income and expenditure ${since(this.from() === this.store.range().from ? '' : this.from().slice(0, 7))}${to}`;
+      default: return this.heading();
+    }
+  }
+
   private ledgerView = viewChild(Ledger);
   print() { window.print(); }
   csv() {
@@ -265,10 +308,12 @@ export class Reports {
     if (t === 'tb') downloadCsv(name, [['Ledger', 'Debit', 'Credit'], ...this.tb().rows.map(r => [r.ledger.name, f(r.dr), f(r.cr)]), ['Total', f(this.tb().totalDr), f(this.tb().totalCr)]]);
     if (t === 'pl') downloadCsv(name, [['Type', 'Ledger', 'Amount'],
       ...this.pl().income.flatMap(g => g.rows.map(r => ['Income', r.ledger.name, f(r.amount)])),
-      ...this.pl().expense.flatMap(g => g.rows.map(r => ['Expense', r.ledger.name, f(r.amount)])), ['Surplus', '', f(this.pl().surplus)]]);
+      ...this.pl().expense.flatMap(g => g.rows.map(r => ['Expense', r.ledger.name, f(r.amount)])),
+      ['Total income', '', f(this.pl().totalIncome)], ['Total expenditure', '', f(this.pl().totalExpense)], ['Surplus', '', f(this.pl().surplus)]]);
     if (t === 'bs') downloadCsv(name, [['Side', 'Ledger', 'Amount'],
       ...this.bs().liabilities.flatMap(g => g.rows.map(r => ['Liabilities', r.ledger.name, f(r.amount)])), ['Liabilities', 'Surplus for the year', f(this.bs().surplus)],
-      ...this.bs().assets.flatMap(g => g.rows.map(r => ['Assets', r.ledger.name, f(r.amount)]))]);
+      ['Liabilities', 'Total', f(this.bs().totalLiabilities)],
+      ...this.bs().assets.flatMap(g => g.rows.map(r => ['Assets', r.ledger.name, f(r.amount)])), ['Assets', 'Total', f(this.bs().totalAssets)]]);
     if (t === 'fo') downloadCsv(name, [['Flat', 'Owner', 'Opening', 'Demand', 'Paid', 'Outstanding'],
       ...this.foRows().map(r => [r.flat.flatNo, r.flat.ownerName, f(r.opening + r.advanceIn), f(r.demanded), f(r.received + r.advanceIn), f(r.outstanding)])]);
   }

@@ -15,6 +15,8 @@ export const STARTER_LEDGERS: Ledger[] = [
   L('TDS_RECV', 'TDS Receivable', 'asset', 'Receivables'),
   L('SUSPENSE', 'Suspense (Untagged)', 'asset', 'Other Assets', { system: true }),
   L('OUT_EXP', 'Outstanding Expenses', 'liability', 'Current Liabilities'),
+  L('AP_SUPPLIERS', 'Supplier Payables', 'liability', 'Current Liabilities', { party: 'payable' }),
+  L('AR_OTHERS', 'Other Receivables', 'asset', 'Receivables', { party: 'receivable' }),
   L('FUND', 'General Fund (Accumulated Surplus)', 'fund', 'Funds', { system: true }),
   L('SINKING', 'Sinking / Corpus Fund', 'fund', 'Funds'),
   L('MAINT_INC', 'MMC (Maintenance Charges)', 'income', 'Income', { system: true }),

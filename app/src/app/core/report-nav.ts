@@ -1,12 +1,12 @@
 import { Injectable, signal, computed } from '@angular/core';
 
-export type ReportTab = 'tb' | 'pl' | 'bs' | 'fo' | 'ledger';
+export type ReportTab = 'menu' | 'tb' | 'pl' | 'bs' | 'fo' | 'ledger';
 export interface ReportView { tab: ReportTab; upto: string; from: string; lgLedger: string; lgFlat: string; lgFrom: string; lgTo: string; }
 
 /** Where the user is inside Reports, with back / forward history, so drilling down can be undone and the place is kept when an entry is opened. */
 @Injectable({ providedIn: 'root' })
 export class ReportNav {
-  tab = signal<ReportTab>('tb');
+  tab = signal<ReportTab>('menu');
   upto = signal(''); from = signal('');
   tbFrom = signal('');   // Trial Balance: '' = balances from the year's start, else what moved from that month
   lgLedger = signal('BANK'); lgFlat = signal(''); lgFrom = signal(''); lgTo = signal('');
@@ -22,6 +22,11 @@ export class ReportNav {
     this.tab.set(v.tab); this.upto.set(v.upto); this.from.set(v.from);
     this.lgLedger.set(v.lgLedger); this.lgFlat.set(v.lgFlat); this.lgFrom.set(v.lgFrom); this.lgTo.set(v.lgTo);
   }
+
+  /** One of the reports on the list; back returns to the list. */
+  open(tab: ReportTab) { this.back.update(b => [...b, this.snap()]); this.fwd.set([]); this.tab.set(tab); }
+  /** The list of reports, as the Reports button gives it. */
+  home() { this.tab.set('menu'); this.back.set([]); this.fwd.set([]); }
 
   /** Open an account's ledger (optionally one flat and a month range), remembering where we came from. */
   drillLedger(ledger: string, flat = '', from = '', to = '') {

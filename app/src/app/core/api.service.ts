@@ -18,6 +18,8 @@ export interface FinYear { fy: string; start: string; end: string; status: 'open
 
 /** Money in paise. `due` is negative for a flat that has paid in advance. */
 export interface DuesRow { flatNo: string; owner: string; billed: number; paid: number; due: number; monthsDue: number; }
+/** A saved ledger, trial balance, income and expenditure or balance sheet: its table as it stood, the heading first. */
+export interface SavedReport { id: number; title: string; fy: string; savedAt: string; savedBy: string; rows?: string[][]; }
 export interface DuesReport { id: number; asOn: string; fy: string; savedAt: string; savedBy: string; flats: number; owing: number; due: number; advance: number; rows?: DuesRow[]; }
 
 @Injectable({ providedIn: 'root' })
@@ -79,6 +81,10 @@ export class ApiService {
   duesReport(id: number) { return this.json<DuesReport>(`dues-reports/${id}`); }
   saveDuesReport(asOn: string, fy: string, rows: DuesRow[]) { return this.json<{ id: number }>('dues-reports', { method: 'POST', body: JSON.stringify({ asOn, fy, rows }) }); }
   deleteDuesReport(id: number) { return this.json(`dues-reports/${id}`, { method: 'DELETE' }); }
+  savedReports() { return this.json<SavedReport[]>('reports'); }
+  savedReport(id: number) { return this.json<SavedReport>(`reports/${id}`); }
+  saveReport(title: string, fy: string, rows: string[][]) { return this.json<{ id: number }>('reports', { method: 'POST', body: JSON.stringify({ title, fy, rows }) }); }
+  deleteReport(id: number) { return this.json(`reports/${id}`, { method: 'DELETE' }); }
 
   // ---------- users of this association (admins only) ----------
   users() { return this.json<{ user: string; role: Role }[]>('users'); }

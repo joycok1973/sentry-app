@@ -20,7 +20,12 @@ export function mergeTable<T extends Rec>(local: T[], remote: T[]): T[] {
 export function dropDuplicateRows(rows: BankTxn[]): BankTxn[] {
   const rank = (t: BankTxn) => (t.status !== 'tagged' ? 0 : t.tagSource === 'manual' ? 2 : 1);
   const groups = new Map<string, BankTxn[]>();
-  for (const t of rows) if (!t.deleted && t.fp) (groups.get(t.fp) ?? groups.set(t.fp, []).get(t.fp)!).push(t);
+  // two banks can print identical rows, so a row is a duplicate only within its own bank
+  for (const t of rows) {
+    if (t.deleted || !t.fp) continue;
+    const key = `${t.bankLedgerId || 'BANK'}|${t.fp}`;
+    (groups.get(key) ?? groups.set(key, []).get(key)!).push(t);
+  }
   const changed = new Map<string, BankTxn>();
   for (const g of groups.values()) {
     if (g.length < 2) continue;
@@ -46,8 +51,18 @@ export function canon(v: unknown): string {
   return JSON.stringify(v) ?? '';
 }
 
-/** Fields that only make sense together: they are taken from one side as a set. */
-const TOGETHER = ['status', 'ledgerId', 'flatNo', 'splits', 'tagSource'];
+/** Fields that only make sense together: each set is taken from one side whole. */
+const TOGETHER = [
+  ['status', 'ledgerId', 'flatNo', 'vendorId', 'splits', 'tagSource', 'kind', 'accountId', 'headId'],   // what an entry or bill is for, and for whom
+  ['debit', 'credit'],                                                                              // one opening figure
+  ['contacts', 'ownerName', 'ownerMobile', 'ownerContact', 'tenantName', 'tenantMobile', 'tenantContact'],   // a flat's contacts and what is read from them
+];
+
+/** Two lists kept as JSON text, such as the sub types each of two people added: everything in either. */
+function bothLists(theirs: unknown, mine: unknown): unknown {
+  try { return JSON.stringify([...new Set([...JSON.parse(String(theirs ?? '[]')), ...JSON.parse(String(mine ?? '[]'))])]); }
+  catch { return mine; }
+}
 
 /** Both sides changed the record: each keeps what only it changed; where both did, the later stamp decides. */
 function mergeRecord<T extends Rec>(base: T, local: T, remote: T): T {
@@ -55,7 +70,10 @@ function mergeRecord<T extends Rec>(base: T, local: T, remote: T): T {
   const localLater = local.updatedAt > remote.updatedAt || (local.updatedAt === remote.updatedAt && local.rev > remote.rev);
   const out: Record<string, unknown> = { ...r };
   const fields = [...new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(r)])];
-  const groups = [TOGETHER, ...fields.filter(k => !TOGETHER.includes(k)).map(k => [k])];
+  // a split entry's shares have to add up to its amount, so then those go together too
+  const split = [b, l, r].some(o => (o['splits'] as unknown[] | undefined)?.length);
+  const sets = TOGETHER.map((set, i) => i === 0 && split ? [...set, 'amount'] : set);
+  const groups = [...sets, ...fields.filter(k => !sets.some(set => set.includes(k))).map(k => [k])];
   const read = (o: Record<string, unknown>, keys: string[]) => canon(keys.map(k => o[k] ?? null));
   for (const g of groups) {
     if (read(l, g) === read(b, g)) continue;                  // not changed here
@@ -97,7 +115,9 @@ export function mergeDoc<T extends object>(local: T, remote: T, base?: T): T {
     else if (v && rv && typeof v === 'object' && !Array.isArray(v)) {
       const merged: Record<string, unknown> = { ...(rv as object) };
       for (const [key, value] of Object.entries(v as Record<string, unknown>))
-        if (!bv || canon(value) !== canon((bv as Record<string, unknown>)[key])) merged[key] = value;   // only what was changed here
+        if (!bv || canon(value) !== canon((bv as Record<string, unknown>)[key])) {   // only what was changed here
+          merged[key] = key === 'partySubTypes' ? bothLists(merged[key], value) : value;
+        }
       out[k] = merged;
     } else out[k] = v;
   }
