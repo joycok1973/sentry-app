@@ -6,7 +6,7 @@ import { Store } from '../core/store.service';
 import { Ledger } from '../core/models';
 import { needsParty } from '../core/parties';
 import { PartySelect } from '../core/party-select';
-import { downloadCsv, money, paiseToRupees, rupeesToPaise } from '../core/utils';
+import { downloadCsv, money, paiseToRupees, rupeesToPaise, asOnText } from '../core/utils';
 import { ShareButtons } from '../core/share-buttons';
 
 /** An opening figure: debit is positive, credit negative. The key is "v:id", "f:flatNo" or empty. */
@@ -22,7 +22,7 @@ interface Figure { key: string; name: string; owner: string; net: number; }
   template: `
     <app-bar title="Opening balance" [back]="true">
       <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
-      <app-share [csv]="shareRows" [heading]="'Opening balance'" />
+      <app-share [csv]="shareRows" [heading]="'Opening balance'" [period]="asOn()" />
       @if (store.canEdit()) { <button class="round-btn" (click)="add()" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button> }
     </app-bar>
     <div class="page">
@@ -85,6 +85,7 @@ interface Figure { key: string; name: string; owner: string; net: number; }
   `,
 })
 export class Opening {
+  asOn() { return asOnText(this.store.range().from); }
   shareRows = () => this.csv();
   store = inject(Store);
   fmt = money; abs = Math.abs;

@@ -20,10 +20,8 @@ import { dispDate, money } from '../core/utils';
               <td style="word-break:break-word">
                 {{ r.narration || r.reference || '—' }}
                 @if (r.reference && r.reference !== r.narration) { <div class="muted">Ref: {{ r.reference }}</div> }
-                @if (r.pending !== undefined && r.dr > 0) {
-                  <div [style.color]="r.pending ? 'var(--bad,#b91c1c)' : 'var(--ok,#0f766e)'"><b>{{ status(r) }}</b></div>
-                }
-                <div class="muted">@if (r.contraId) { {{ store.ledgerName(r.contraId) }} }@if (r.flatNo && showFlat) { · Flat {{ r.flatNo }} }</div>
+                @if (r.mark; as m) { <div [style.color]="colour(m.status)"><b>{{ status(r) }}</b></div> }
+                <div class="muted">@if (r.contraId) { {{ account(r.contraId) }} }@if (r.flatNo && showFlat) { · Flat {{ r.flatNo }} }</div>
               </td>
               <td class="num"><b [class.out]="r.dr>0" [class.in]="r.cr>0">{{ r.dr ? fmt(r.dr) + ' Dr' : fmt(r.cr) + ' Cr' }}</b><div class="muted">{{ bal(r.run) }}</div></td>
             </tr>
@@ -47,8 +45,8 @@ import { dispDate, money } from '../core/utils';
               <td style="white-space:nowrap">{{ dd(r.date) }}</td>
               <td style="word-break:break-word">{{ r.reference }}</td>
               <td [class.acct]="clickable(r)" [title]="clickable(r) ? 'Open entry' : ''" (click)="$event.stopPropagation(); picked.set($index); clickable(r) && rowClick.emit(r)">{{ r.narration }}@if (clickable(r)) { › }</td>
-              <td>@if (r.contraId) { {{ store.ledgerName(r.contraId) }} }@if (r.flatNo && showFlat) { · Flat {{ r.flatNo }} }</td>
-              @if (hasStatus()) { <td [style.color]="r.pending ? 'var(--bad,#b91c1c)' : 'var(--ok,#0f766e)'">{{ r.dr > 0 && r.pending !== undefined ? status(r) : '' }}</td> }
+              <td>@if (r.contraId) { {{ account(r.contraId) }} }@if (r.flatNo && showFlat) { · Flat {{ r.flatNo }} }</td>
+              @if (hasStatus()) { <td [style.color]="colour(r.mark?.status)">{{ status(r) }}</td> }
               <td class="num">{{ r.dr ? fmt(r.dr) : '' }}</td>
               <td class="num">{{ r.cr ? fmt(r.cr) : '' }}</td>
               <td class="num">{{ bal(r.run) }}</td>
@@ -66,11 +64,17 @@ export class StatementView {
   store = inject(Store);
   @Input({ required: true }) st!: Statement;
   @Input() showFlat = false;
+  /** Names of the other accounts, for a flat owner, who is sent those and not the books. */
+  @Input() names?: Record<string, string>;
+  /** Nothing opens from a row. */
+  @Input() readonly = false;
+  account = (id: string) => (this.names ? this.names[id] ?? '' : this.store.ledgerName(id));
   @Output() rowClick = new EventEmitter<StmtRow>();
   fmt = money; dd = dispDate;
   picked = signal(-1);
-  clickable = (r: StmtRow) => r.ref === 'bank' || r.ref === 'manual' || r.ref === 'flatdue' || r.ref === 'bill';
-  hasStatus = () => this.st.rows.some(r => r.pending !== undefined);
-  status = (r: StmtRow) => (r.pending === 0 ? 'Paid' : (r.pending ?? 0) < r.dr ? 'Part paid · pending ' + money(r.pending ?? 0) : 'Pending');
+  clickable = (r: StmtRow) => !this.readonly && (r.ref === 'bank' || r.ref === 'manual' || r.ref === 'flatdue' || r.ref === 'bill');
+  hasStatus = () => this.st.rows.some(r => !!r.mark);
+  status = (r: StmtRow) => (r.mark ? ({ paid: 'Paid', part: 'Part paid', pending: 'Pending' })[r.mark.status] + (r.mark.note ? ' · ' + r.mark.note : '') : '');
+  colour = (s?: string) => (s === 'paid' ? 'var(--ok,#0f766e)' : 'var(--bad,#b91c1c)');
   bal = (n: number) => `${money(Math.abs(n))} ${n >= 0 ? 'Dr' : 'Cr'}`;
 }

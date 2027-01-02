@@ -1,5 +1,6 @@
 import { ReportNav } from '../core/report-nav';
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { ApiService } from '../core/api.service';
 import { balance } from '../core/parties';
 import { RouterLink } from '@angular/router';
 import { AppBar } from '../ui';
@@ -21,6 +22,9 @@ import { money, monthEnd, todayIso } from '../core/utils';
         <a class="k" routerLink="/reports" [queryParams]="{ tab: 'ledger', ledger: 'CASH' }" style="display:inline-block;color:inherit;margin-top:6px;padding:4px 0">Petty cash ₹{{ fmt(cash()) }} ›</a>
       </div>
 
+      @if (waiting()) {
+        <a class="banner" routerLink="/users" style="display:block"><b>{{ waiting() }}</b> registration(s) waiting for your approval →</a>
+      }
       @if (yearMissing()) {
         <a class="banner" routerLink="/years" style="display:block">Financial year {{ store.currentYear() }} has not been added yet →</a>
       }
@@ -65,9 +69,15 @@ import { money, monthEnd, todayIso } from '../core/utils';
   `,
 })
 export class Home {
-  reports = inject(ReportNav);
-  yearMissing = () => this.store.perm() === 'admin' && this.store.years().length > 0 && !this.store.years().some(y => y.fy === this.store.currentYear());
   store = inject(Store);
+  reports = inject(ReportNav);
+  private api = inject(ApiService);
+  /** Registrations of flat owners not yet approved; read quietly, and only for admins. */
+  waiting = signal(0);
+  constructor() {
+    if (this.store.perm() === 'admin') this.api.owners(true).then(o => this.waiting.set(o.filter(x => !x.approved).length)).catch(() => {});
+  }
+  yearMissing = () => this.store.perm() === 'admin' && this.store.years().length > 0 && !this.store.years().some(y => y.fy === this.store.currentYear());
   fmt = (p: number) => money(p);
   private asAt = computed(() => {
     const t = todayIso(), r = this.store.range();

@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { Fd } from '../core/models';
-import { dispDate, money, paiseToRupees, rupeesToPaise, todayIso, downloadCsv } from '../core/utils';
+import { dispDate, money, paiseToRupees, rupeesToPaise, todayIso, downloadCsv, asOnText } from '../core/utils';
 import { ShareButtons } from '../core/share-buttons';
 
 /** What a deposit comes to at maturity, compounded quarterly as banks usually do. Paise; 0 when it cannot be told. */
@@ -29,7 +29,7 @@ const short = (f: Pick<Fd, 'kind'>) => f.kind === 'rd' ? 'RD' : 'FD';
   template: `
     <app-bar title="Deposits" [back]="true">
       <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
-      <app-share [csv]="shareRows" [heading]="'Deposits'" />
+      <app-share [csv]="shareRows" [heading]="'Deposits'" [period]="asOn()" />
       @if (store.canEdit()) { <button class="round-btn" (click)="open()" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button> }
     </app-bar>
     <div class="page">
@@ -92,6 +92,7 @@ const short = (f: Pick<Fd, 'kind'>) => f.kind === 'rd' ? 'RD' : 'FD';
   `,
 })
 export class Fds {
+  asOn() { return asOnText(this.store.lastDay()); }
   shareRows = () => this.csv();
   store = inject(Store);
   fmt = money; dd = dispDate;
@@ -155,7 +156,7 @@ export class Fds {
   }
   private rs = (p: number) => (p / 100).toFixed(2);
   csv() {
-    downloadCsv('deposits.csv', [['Bank', 'Type', 'Number', 'Start', 'Maturity', 'Rate %', 'Maturity amount', 'Estimated', 'Principal', 'Monthly instalment', 'Status', 'Balance'],
+    downloadCsv('deposits.csv', [['Bank', 'Type', 'Number', 'Start', 'Maturity', 'Rate %', 'Maturity amount', 'Estimated', 'Principal', 'Monthly instalment', 'Status', 'Balance (+Dr / -Cr)'],
       ...this.fds().map(f => [f.bank, short(f), f.fdNo, f.startDate, f.maturityDate, f.rate, this.maturity(f) ? this.rs(this.maturity(f)) : '', this.maturity(f) && !f.maturityAmount ? 'Yes' : '', f.kind === 'rd' ? '' : this.rs(f.principal), f.kind === 'rd' ? this.rs(this.put(f)) : '', f.status, this.rs(this.bal(f.ledgerId))]),
       ['', 'Total', '', '', '', '', '', '', '', '', '', this.rs(this.total())]]);
   }

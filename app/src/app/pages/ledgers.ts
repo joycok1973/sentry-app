@@ -29,7 +29,7 @@ import { ShareButtons } from '../core/share-buttons';
           </button>
           @for (l of closed().has(g.type) ? [] : g.items; track l.id) {
             <div class="item" [style.cursor]="store.canEdit() ? 'pointer' : 'default'" (click)="edit(l)">
-              <div class="main"><div class="t">{{ l.name }}</div><div class="s">{{ l.group }}@if (l.isFlatLedger) { · per-flat }@if (l.party) { · {{ l.party }} }</div></div>
+              <div class="main"><div class="t">{{ l.name }}</div><div class="s">{{ l.group }}@if (l.isFlatLedger) { · per-flat }@if (l.party) { · {{ l.party }} }@if (l.shows && (l.type === 'income' || l.type === 'expense')) { · party allowed }</div></div>
               @if (!l.active) { <span class="chip warn">inactive</span> }
             </div>
           }
@@ -46,12 +46,16 @@ import { ShareButtons } from '../core/share-buttons';
           </select></label>
         <label class="f">Group (used for report sections)<input [ngModel]="group()" (ngModelChange)="group.set($event)"></label>
         @if (!system() && (type() === 'asset' || type() === 'liability')) {
-          <label style="display:flex;gap:8px;margin-bottom:12px"><input type="checkbox" [ngModel]="party()" (ngModelChange)="party.set($event)">
+          <label style="display:flex;gap:10px;align-items:center;margin-bottom:12px;cursor:pointer"><input type="checkbox" role="switch" [ngModel]="party()" (ngModelChange)="party.set($event)">
             {{ type() === 'asset' ? 'Receivable account (kept party by party)' : 'Payable account (kept party by party)' }}</label>
+        }
+        @if (directType()) {
+          <label style="display:flex;gap:10px;align-items:center;margin-bottom:12px;cursor:pointer"><input type="checkbox" role="switch" [ngModel]="party()" (ngModelChange)="party.set($event)">
+            Allow a party on entries (optional, no balance kept)</label>
         }
         @if (flatAccount()) {
           <label class="f">Parties to show<select disabled><option>Flats only (monthly maintenance)</option></select></label>
-        } @else if (party() && (type() === 'asset' || type() === 'liability')) {
+        } @else if (party()) {
           <label class="f">Parties to show
             <select (change)="shows.set($any($event.target).value)">
               <option value="" [selected]="!shows()">All parties</option>
@@ -60,7 +64,7 @@ import { ShareButtons } from '../core/share-buttons';
               @for (t of store.subTypes(); track t) { <option [value]="'sub:' + t" [selected]="shows() === 'sub:' + t">{{ t }} only</option> }
             </select></label>
         }
-        @if (f.id) { <label style="display:flex;gap:8px;margin-bottom:12px"><input type="checkbox" [ngModel]="active()" (ngModelChange)="active.set($event)" [disabled]="!!system()"> Active</label> }
+        @if (f.id) { <label style="display:flex;gap:10px;align-items:center;margin-bottom:12px;cursor:pointer"><input type="checkbox" role="switch" [ngModel]="active()" (ngModelChange)="active.set($event)" [disabled]="!!system()"> Active</label> }
         <button class="btn block" [disabled]="!name().trim()" (click)="save()">Save</button>
       </app-sheet>
     }
@@ -74,7 +78,7 @@ export class Ledgers {
   name = signal(''); type = signal<LedgerType>('expense'); group = signal('Expenses'); active = signal(true); system = signal(false); party = signal(false); shows = signal(''); flatAccount = signal(false);
 
   grouped = computed(() => TYPES.map(t => ({
-    type: t.v, label: t.l, items: this.store.master()!.ledgers.filter(l => !l.deleted && l.type === t.v && !l.isBank && l.id !== 'SUSPENSE'),
+    type: t.v, label: t.l, items: this.store.master()!.ledgers.filter(l => !l.deleted && l.type === t.v && l.id !== 'SUSPENSE'),
   })).filter(g => g.items.length));
 
   /** Groups that are folded away: all but the first to begin with. */
@@ -83,10 +87,12 @@ export class Ledgers {
     this.closed.update(s => { const next = new Set(s); if (!next.delete(type)) next.add(type); return next; });
   }
 
+  directType() { return !this.flatAccount() && (this.type() === 'income' || this.type() === 'expense'); }
   edit(l: Ledger | null) {
     if (!this.store.canEdit()) return;
     this.form.set(l ?? { id: '' });
-    this.name.set(l?.name ?? ''); this.type.set(l?.type ?? 'expense'); this.group.set(l?.group ?? 'Expenses'); this.active.set(l?.active ?? true); this.system.set(!!l?.system); this.party.set(!!l?.party); this.shows.set(l?.shows ?? ''); this.flatAccount.set(!!l?.isFlatLedger);
+    this.name.set(l?.name ?? ''); this.type.set(l?.type ?? 'expense'); this.group.set(l?.group ?? 'Expenses'); this.active.set(l?.active ?? true); this.system.set(!!(l?.system || l?.isBank)); this.party.set(!!l?.party || (!!l?.shows && (l.type === 'income' || l.type === 'expense')));
+    this.shows.set(l?.shows === 'all' ? '' : l?.shows ?? ''); this.flatAccount.set(!!l?.isFlatLedger);
   }
   save() {
     const cur = this.form() as Ledger;
@@ -96,7 +102,7 @@ export class Ledgers {
       ...(old ?? { id: code, code, rev: 0, updatedAt: '', updatedBy: '' }),
       name: this.name().trim(), type: this.type(), group: this.group().trim() || 'Other', active: this.active(),
       party: !this.party() ? undefined : this.type() === 'asset' ? 'receivable' : this.type() === 'liability' ? 'payable' : undefined,
-      shows: this.party() && (this.type() === 'asset' || this.type() === 'liability') ? this.shows() || undefined : undefined,
+      shows: !this.party() ? undefined : this.directType() ? this.shows() || 'all' : this.type() === 'asset' || this.type() === 'liability' ? this.shows() || undefined : undefined,
     } as Ledger);
     this.form.set(null);
   }

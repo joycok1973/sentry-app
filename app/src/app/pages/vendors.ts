@@ -6,7 +6,7 @@ import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { ContactRole, Flat, Side, Vendor, VendorContact } from '../core/models';
 import { balance, flatContacts, partyKey, PartyLine, posted, subTypeOf, typeOf } from '../core/parties';
-import { dispDate, downloadCsv, money, paiseToRupees, rupeesToPaise, todayIso, uuid } from '../core/utils';
+import { dispDate, downloadCsv, money, paiseToRupees, rupeesToPaise, todayIso, uuid, periodText, asOnText } from '../core/utils';
 import { ShareButtons } from '../core/share-buttons';
 
 const DETAILS = [
@@ -34,9 +34,9 @@ const ROLES: { v: ContactRole; l: string }[] = [{ v: 'owner', l: 'Owner' }, { v:
       @if (!statements) { <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button> }
       @if (!statements) { <app-share [csv]="csvRows" [heading]="'Parties'" /> }
       @if (statements && !key()) { <button type="button" class="round-btn" (click)="csvStatements()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button> }
-      @if (statements && !key()) { <app-share [csv]="csvStatementsRows" [heading]="side() === 'payable' ? 'To pay' : 'To receive'" /> }
+      @if (statements && !key()) { <app-share [csv]="csvStatementsRows" [heading]="side() === 'payable' ? 'To pay' : 'To receive'" [period]="asOn()" /> }
       @if (statements && key()) { <button type="button" class="round-btn" (click)="download()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button> }
-      @if (statements && key()) { <app-share [csv]="downloadRows" [heading]="'Statement of ' + store.partyName(key())" /> }
+      @if (statements && key()) { <app-share [csv]="downloadRows" [heading]="'Statement of ' + store.partyName(key())" [period]="period()" /> }
       @if (!statements && store.canEdit()) { <button class="round-btn" (click)="edit('')" aria-label="Add party"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button> }
     </app-bar>
     <div class="page">
@@ -96,6 +96,21 @@ const ROLES: { v: ContactRole; l: string }[] = [{ v: 'owner', l: 'Owner' }, { v:
                 <td class="num"><b>{{ fmt(total().paid) }}</b></td><td class="num"><b>{{ fmt(total().balance) }}</b></td></tr></tfoot>
             </table>
           </div>
+          @if (direct().length) {
+            <h3 style="margin:16px 0 4px;font-size:14px">{{ side() === 'payable' ? 'Paid directly to expense' : 'Received directly as income' }}</h3>
+            <p class="muted" style="margin:0 0 6px;font-size:12.5px">Already settled, so not in the balance above.</p>
+            <div style="overflow-x:auto">
+              <table class="tbl">
+                <thead><tr><th>Date</th><th>Particulars</th><th>Account head</th><th class="num">Amount</th></tr></thead>
+                <tbody>
+                  @for (l of direct(); track $index) {
+                    <tr><td style="white-space:nowrap">{{ dd(l.date) }}</td><td style="word-break:break-word">{{ l.text }}</td><td>{{ store.ledgerName(l.account) }}</td><td class="num">{{ fmt(l.amount) }}</td></tr>
+                  }
+                </tbody>
+                <tfoot><tr style="background:var(--bg)"><td colspan="3"><b>Total</b></td><td class="num"><b>{{ fmt(directTotal()) }}</b></td></tr></tfoot>
+              </table>
+            </div>
+          }
         } @else {
           <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px">
             <div class="stat"><div class="k">Billed</div><div class="v" style="font-size:17px">₹{{ fmt(sum().bill) }}</div></div>
@@ -105,15 +120,15 @@ const ROLES: { v: ContactRole; l: string }[] = [{ v: 'owner', l: 'Owner' }, { v:
           @if (list().length) {
             <div style="overflow-x:auto">
               <table class="tbl">
-                <thead><tr><th>Party</th><th class="num">Billed</th><th class="num">{{ side() === 'payable' ? 'Paid' : 'Received' }}</th><th class="num">Balance</th></tr></thead>
+                <thead><tr><th>Party</th><th class="num">Billed</th><th class="num">{{ side() === 'payable' ? 'Paid' : 'Received' }}</th><th class="num">Balance</th>@if (hasDirect()) { <th class="num">Direct</th> }</tr></thead>
                 <tbody>
                   @for (r of list(); track r.key) {
                     <tr class="click" (click)="show(r.key, side())"><td><b>{{ r.name }}</b></td>
-                      <td class="num">{{ fmt(r.bill) }}</td><td class="num">{{ fmt(r.paid) }}</td><td class="num" [class.out]="r.balance > 0"><b>{{ fmt(r.balance) }}</b></td></tr>
+                      <td class="num">{{ fmt(r.bill) }}</td><td class="num">{{ fmt(r.paid) }}</td><td class="num" [class.out]="r.balance > 0"><b>{{ fmt(r.balance) }}</b></td>@if (hasDirect()) { <td class="num">{{ r.direct ? fmt(r.direct) : '' }}</td> }</tr>
                   }
                 </tbody>
                 <tfoot><tr style="background:var(--bg)"><td><b>Total</b></td><td class="num"><b>{{ fmt(sum().bill) }}</b></td>
-                  <td class="num"><b>{{ fmt(sum().paid) }}</b></td><td class="num"><b>{{ fmt(sum().balance) }}</b></td></tr></tfoot>
+                  <td class="num"><b>{{ fmt(sum().paid) }}</b></td><td class="num"><b>{{ fmt(sum().balance) }}</b></td>@if (hasDirect()) { <td class="num"><b>{{ fmt(directSum()) }}</b></td> }</tr></tfoot>
               </table>
             </div>
           } @else { <div class="empty">Nothing to {{ side() === 'payable' ? 'pay' : 'receive' }} yet.</div> }
@@ -166,7 +181,7 @@ const ROLES: { v: ContactRole; l: string }[] = [{ v: 'owner', l: 'Owner' }, { v:
         @if (contacts()[tab()]; as ct) {
           <div role="tabpanel" style="border:1px solid var(--line);border-radius:12px;padding:10px 10px 0;margin-bottom:12px">
             <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
-              <input type="checkbox" style="width:auto;margin:0" [checked]="main() === tab()" [disabled]="main() === tab()" (change)="main.set(tab())">
+              <input type="checkbox" role="switch" [checked]="main() === tab()" [disabled]="main() === tab()" (change)="main.set(tab())">
               Default contact (shown in the list)</label>
             <label class="f">Contact is
               <select (change)="setContact(tab(), 'role', $any($event.target).value)">
@@ -263,10 +278,15 @@ export class Vendors {
   /** Into the flat's form; someone who cannot change the books gets its statement. */
   openFlat(f: Flat) { if (this.store.canEdit()) this.editFlat(f); else this.router.navigate(['/flats', f.flatNo]); }
 
+  private sideDirect = computed(() => this.store.directLines().filter(l => l.side === this.side()));
+  direct = computed(() => this.sideDirect().filter(l => l.key === this.key()));
+  directTotal = computed(() => this.direct().reduce((s, l) => s + l.amount, 0));
+  directSum = computed(() => this.sideDirect().reduce((s, l) => s + l.amount, 0));
+  hasDirect = computed(() => this.sideDirect().length > 0);
   list = computed(() => {
-    const all = this.store.partyLines(), side = this.side();
-    return [...new Set(all.filter(l => l.side === side).map(l => l.key))]
-      .map(key => ({ key, name: this.store.partyName(key), ...balance(all, side, key) }))
+    const all = this.store.partyLines(), side = this.side(), direct = this.sideDirect();
+    return [...new Set([...all.filter(l => l.side === side), ...direct].map(l => l.key))]
+      .map(key => ({ key, name: this.store.partyName(key), ...balance(all, side, key), direct: direct.filter(l => l.key === key).reduce((s, l) => s + l.amount, 0) }))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   });
   sum = computed(() => balance(this.store.partyLines(), this.side()));
@@ -358,12 +378,20 @@ export class Vendors {
     this.store.removeVendor(id);
     this.editing.set(null);
   }
+  // what is owed does not restart each year, so these run from the first thing owed to today
+  asOn() { return asOnText(todayIso()); }
+  period() { const first = this.lines()[0]?.date; return first ? periodText(first, todayIso()) : this.asOn(); }
+  /** What is owed to a supplier is a credit balance, what a party owes us a debit one; the other way round is negative. */
+  private balanceHead() { return this.side() === 'payable' ? 'Balance (+Cr / -Dr)' : 'Balance (+Dr / -Cr)'; }
   download() {
     const f = (p: number) => (p / 100).toFixed(2), t = this.total(), name = this.store.partyName(this.key());
     downloadCsv(`statement-${name}-${this.side()}.csv`, [
-      ['Date', 'Particulars', 'Bill', this.side() === 'payable' ? 'Paid' : 'Received', 'Balance'],
+      ['Date', 'Particulars', 'Bill', this.side() === 'payable' ? 'Paid' : 'Received', this.balanceHead()],
       ...this.lines().map(l => [l.date, l.text, l.bill ? f(l.bill) : '', l.paid ? f(l.paid) : '', f(l.balance)]),
-      ['', 'Total', f(t.bill), f(t.paid), f(t.balance)]]);
+      ['', 'Total', f(t.bill), f(t.paid), f(t.balance)],
+      ...(this.direct().length ? [[], [this.side() === 'payable' ? 'Paid directly to expense (not in the balance)' : 'Received directly as income (not in the balance)'],
+        ['Date', 'Particulars', 'Account head', 'Amount'], ...this.direct().map(l => [l.date, l.text, this.store.ledgerName(l.account), f(l.amount)]),
+        ['', 'Total', '', f(this.directTotal())]] : [])]);
   }
   /** The party list, one line for each contact. */
   csv() {
@@ -375,7 +403,7 @@ export class Vendors {
   }
   csvStatements() {
     const f = (p: number) => (p / 100).toFixed(2), t = this.sum();
-    downloadCsv(`${this.side()}-by-party.csv`, [['Party', 'Billed', this.side() === 'payable' ? 'Paid' : 'Received', 'Balance'],
+    downloadCsv(`${this.side()}-by-party.csv`, [['Party', 'Billed', this.side() === 'payable' ? 'Paid' : 'Received', this.balanceHead()],
       ...this.list().map(r => [r.name, f(r.bill), f(r.paid), f(r.balance)]), ['Total', f(t.bill), f(t.paid), f(t.balance)]]);
   }
 }

@@ -2,6 +2,8 @@ import { Injectable, inject } from '@angular/core';
 import { APP_VERSION } from '../version';
 import { VersionService } from './version.service';
 import { Busy, BusyKind } from './busy';
+import { FyData, Master } from './models';
+import { BillMatch } from './reconcile';
 
 export class ConflictError extends Error {}
 export class AuthError extends Error {}
@@ -11,6 +13,10 @@ export interface Change { fy?: string; area: string; action: 'Added' | 'Changed'
 export interface SaveGroup { id: number; at: string; user: string; message?: string; total: number; changes: Change[]; }
 export type Role = 'admin' | 'write' | 'read';
 export interface Me { user: string; role: Role; code: string; name: string; startMonth: number; }
+/** A flat owner as the admin sees them: waiting until approved, then linked to the flats they may see. */
+export interface FlatOwner { user: string; name: string; mobile: string; flatAsked: string; flats: string[]; approved: boolean; }
+/** The part of a year's books that concerns an owner's flats. */
+export interface OwnerBooks { matches?: BillMatch[]; title: string; startMonth: number; years: string[]; accounts: Record<string, string>; paidInFull?: Record<string, number>; master: Master; data: FyData; }
 export interface Tenant { code: string; name: string; database: string; active: boolean; }
 
 /** The app's own server (server/), which keeps the books in SQL Server. */
@@ -21,6 +27,9 @@ export interface DuesRow { flatNo: string; owner: string; billed: number; paid: 
 /** A saved ledger, trial balance, income and expenditure or balance sheet: its table as it stood, the heading first. */
 export interface SavedReport { id: number; title: string; fy: string; savedAt: string; savedBy: string; rows?: string[][]; }
 export interface DuesReport { id: number; asOn: string; fy: string; savedAt: string; savedBy: string; flats: number; owing: number; due: number; advance: number; rows?: DuesRow[]; }
+
+export interface AccessRow { id: number; at: string; user: string; event: string; screen: string; detail: string; address: string; }
+export interface AccessEvent { event: string; screen: string; detail: string; ago: number; }
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -65,8 +74,27 @@ export class ApiService {
   }
 
   login(code: string, user: string, password: string) {
-    return this.json<{ token: string } & Me>('login', { method: 'POST', body: JSON.stringify({ code, user, password }) }, true);
+    return this.json<{ token: string; user: string; role: Role | 'owner'; code: string; name: string; startMonth: number; pending?: boolean }>(
+      'login', { method: 'POST', body: JSON.stringify({ code, user, password }) }, true);
   }
+
+  // ---------- reconciliation ----------
+  billMatches() { return this.json<BillMatch[]>('bill-matches', undefined, false, this.token, true); }
+  saveBillMatches(flat: string, matches: BillMatch[]) { return this.json('bill-matches', { method: 'PUT', body: JSON.stringify({ flat, matches }) }); }
+
+  // ---------- flat owners ----------
+  register(b: { code: string; name: string; flat: string; mobile: string; user: string; password: string }) {
+    return this.json('register', { method: 'POST', body: JSON.stringify(b) }, true);
+  }
+  ownerStatement(token: string, fy?: string) { return this.json<OwnerBooks>(`owner/statement${fy ? '?fy=' + encodeURIComponent(fy) : ''}`, {}, false, token); }
+  async ownerLogout(token: string) { await this.req('owner/logout', { method: 'POST' }, false, token); }
+  owners(quiet = false) { return this.json<FlatOwner[]>('owners', undefined, false, this.token, quiet); }
+  addOwner(b: { user: string; password: string; flats: string[]; name: string; mobile: string }) { return this.json('owners', { method: 'POST', body: JSON.stringify(b) }); }
+  /** Approves or changes a registration: flats for a flat owner, or a staff role. */
+  saveOwner(user: string, flats: string[], password: string, role: Role | 'owner' = 'owner') {
+    return this.json(`owners/${encodeURIComponent(user)}`, { method: 'PUT', body: JSON.stringify({ flats, password, role }) });
+  }
+  removeOwner(user: string) { return this.json(`owners/${encodeURIComponent(user)}`, { method: 'DELETE' }); }
   me() { return this.json<Me>('me'); }
 
   // ---------- financial years ----------
@@ -121,6 +149,14 @@ export class ApiService {
     return this.json(`admin/tenants/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify({ active }) }, false, token);
   }
   async logout() { await this.req('logout', { method: 'POST' }); }
+
+  // ---------- access log ----------
+  /** Sent quietly; `keepalive` lets it finish while the page is closing. */
+  async addAccess(events: AccessEvent[]) { await this.req('access', { method: 'POST', body: JSON.stringify({ events }), keepalive: true }, false, this.token, true); }
+  accessLog(q: { before?: number; take?: number; user?: string; what?: string; from?: string; to?: string }) {
+    const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v).map(([k, v]) => [k, String(v)]));
+    return this.json<{ rows: AccessRow[]; more: boolean; users: string[] }>(`access?${p}`);
+  }
 
   listDir() { return this.json<string[]>('docs'); }
   /** The version number of each data set; cheap enough to ask often. */

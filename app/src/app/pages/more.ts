@@ -26,6 +26,7 @@ import { APP_BUILT, APP_VERSION } from '../version';
         <a class="item" routerLink="/fds"><div class="main"><div class="t">Deposits</div><div class="s">Fixed and recurring deposits</div></div>›</a>
         @if (store.perm()==='admin') {
           <a class="item" routerLink="/users"><div class="main"><div class="t">Users</div><div class="s">Who can sign in, and what they can do</div></div>›</a>
+          <a class="item" routerLink="/access"><div class="main"><div class="t">Access log</div><div class="s">Sign-ins, screens opened and filters used</div></div>›</a>
           <a class="item" routerLink="/backup"><div class="main"><div class="t">Backup and restore</div><div class="s">Download the books, or put them back</div></div>›</a>
           <a class="item" routerLink="/years"><div class="main"><div class="t">Financial years</div><div class="s">Add, close or reopen a year</div></div>›</a>
         }

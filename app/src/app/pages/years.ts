@@ -32,7 +32,7 @@ import { dispDate } from '../core/utils';
         </select>
         @if (hasPrevious()) {
           <label style="display:flex;gap:6px;align-items:center;margin-top:10px">
-            <input type="checkbox" [ngModel]="carry()" (ngModelChange)="carry.set($event)"> Carry forward balances from the previous year and open it
+            <input type="checkbox" role="switch" [ngModel]="carry()" (ngModelChange)="carry.set($event)"> Carry forward balances from the previous year and open it
           </label>
         }
         <button class="btn block" style="margin-top:10px" [disabled]="busy() || !pick()" (click)="add()">Add year</button>

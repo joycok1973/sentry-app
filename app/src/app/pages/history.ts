@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AppBar } from '../ui';
 import { ApiService, Change, SaveGroup } from '../core/api.service';
-import { downloadCsv } from '../core/utils';
+import { downloadCsv, dispDay, dispWhen } from '../core/utils';
 import { ShareButtons } from '../core/share-buttons';
 
 /** One record in one save, with the fields that changed on it. */
@@ -116,7 +116,7 @@ export class History {
       for (let page = 1; ; page++) {
         const list = await this.api.history(page, filters);
         for (const g of list) for (const c of g.changes)
-          rows.push([new Date(g.at).toLocaleString('en-IN'), g.user, c.action, c.area, c.fy ?? '', c.item, c.field ?? '', c.old ?? '', c.now ?? '']);
+          rows.push([dispWhen(g.at), g.user, c.action, c.area, c.fy ?? '', c.item, c.field ?? '', c.old ?? '', c.now ?? '']);
         if (list.length < PAGE) break;
       }
       downloadCsv('history.csv', rows);
@@ -136,7 +136,7 @@ function card(g: SaveGroup): Card {
   }
   return {
     ...g, entries, open: false,
-    day: at.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
+    day: dispDay(at),
     time: at.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }),
   };
 }

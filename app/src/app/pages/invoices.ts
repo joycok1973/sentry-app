@@ -5,7 +5,7 @@ import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { Attachment, Invoice, Side } from '../core/models';
 import { PreparedFile, prepareFile } from '../core/attach';
-import { dispDate, fyLabelOf, money, paiseToRupees, rupeesToPaise, todayIso, uuid, downloadCsv } from '../core/utils';
+import { dispDate, fyLabelOf, money, paiseToRupees, rupeesToPaise, todayIso, uuid, downloadCsv, periodText } from '../core/utils';
 import { balance, partyKey, posted, sideOf, allows, showsOf, subTypeOf, typeOf } from '../core/parties';
 import { PartySelect } from '../core/party-select';
 import { ShareButtons } from '../core/share-buttons';
@@ -17,7 +17,7 @@ import { ShareButtons } from '../core/share-buttons';
   template: `
     <app-bar title="Receivables & Payables" [back]="true">
       <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
-      <app-share [csv]="shareRows" [heading]="side() === 'payable' ? 'Payables' : 'Receivables'" />
+      <app-share [csv]="shareRows" [heading]="side() === 'payable' ? 'Payables' : 'Receivables'" [period]="period()" />
       @if (store.canEdit()) { <button class="round-btn" (click)="add()" aria-label="Add bill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button> }
     </app-bar>
     <div class="page">
@@ -136,6 +136,7 @@ import { ShareButtons } from '../core/share-buttons';
   `,
 })
 export class Invoices {
+  period() { return periodText(this.store.range().from, this.store.lastDay()); }
   shareRows = () => this.csv();
   store = inject(Store);
   fmt = money; dd = dispDate;

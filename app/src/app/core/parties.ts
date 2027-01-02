@@ -17,9 +17,13 @@ export const typeOf = (v: Vendor): Side => v.type === 'receivable' || ['customer
 export const subTypeOf = (v: Vendor) => v.subType || 'Other';
 /** An account that is kept party by party: a receivable or payable one, or MMC. */
 export const needsParty = (l?: Ledger) => !!l && (!!l.party || !!l.isFlatLedger);
+/** Income and expense: a party on these records who paid or was paid, and owes nothing. */
+const direct = (l?: Ledger) => !!l && !needsParty(l) && (l.type === 'income' || l.type === 'expense');
+/** An income or expense head that was set to allow one. Its `shows` says which are offered: "all" or a narrower rule. */
+export const mayParty = (l?: Ledger) => direct(l) && !!l!.shows;
 /** Which parties an account offers. MMC is worked out flat by flat, so it only ever offers flats. */
 export const showsOf = (l?: Ledger) => l?.isFlatLedger ? 'sub:Flat' : l?.shows ?? '';
-export const allows = (rule: string, type: Side, subType: string) => !rule || rule === 'type:' + type || rule === 'sub:' + subType;
+export const allows = (rule: string, type: Side, subType: string) => !rule || rule === 'all' || rule === 'type:' + type || rule === 'sub:' + subType;
 
 /** Whether an account offers this party ("v:id" or "f:flatNo"). */
 export function offersKey(ledger: Ledger | undefined, key: string, vendors: Vendor[]) {
@@ -52,6 +56,20 @@ export function partyLines(lines: Line[], ledgers: Map<string, Ledger>): PartyLi
     out.push({ key, side, date: l.date, text, bill: bill ? owed : 0, paid: bill ? 0 : -owed, account: l.ledgerId });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || +b.text.startsWith('Opening') - +a.text.startsWith('Opening') || b.bill - a.bill);
+}
+
+export interface DirectLine { key: string; side: Side; date: string; text: string; amount: number; account: string; }
+
+/** Money paid or received straight to an expense or income head naming a party. It is not part of any balance. */
+export function directLines(lines: Line[], ledgers: Map<string, Ledger>): DirectLine[] {
+  const out: DirectLine[] = [];
+  for (const l of lines) {
+    const led = ledgers.get(l.ledgerId), key = partyKey(l);
+    if (!key || (l.ref !== 'bank' && l.ref !== 'manual') || !direct(led)) continue;
+    const side: Side = led!.type === 'expense' ? 'payable' : 'receivable';
+    out.push({ key, side, date: l.date, account: l.ledgerId, text: `${l.ref === 'manual' ? 'Cash' : 'Bank'} · ${l.narration}`, amount: side === 'payable' ? l.dr - l.cr : l.cr - l.dr });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export function balance(lines: PartyLine[], side: Side, key?: string): Balance {

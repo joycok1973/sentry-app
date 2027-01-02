@@ -6,7 +6,7 @@ import { AppBar } from '../ui';
 import { Store } from '../core/store.service';
 import { ManualTxn } from '../core/models';
 import { PartySelect, PartySplit, splitOk, SplitRow, toRows, toSplits } from '../core/party-select';
-import { needsParty, offersKey } from '../core/parties';
+import { needsParty, offersKey, mayParty } from '../core/parties';
 import { fyLabelOf, paiseToRupees, rupeesToPaise, todayIso, uuid } from '../core/utils';
 
 @Component({
@@ -35,6 +35,8 @@ import { fyLabelOf, paiseToRupees, rupeesToPaise, todayIso, uuid } from '../core
           <app-party-select [value]="party()" label="Party" [account]="ledger()" (picked)="party.set($event)" />
           @if (store.canEdit()) { <button type="button" class="btn small ghost" style="margin-bottom:12px" (click)="startSplit()">Split between several parties</button> }
         }
+      } @else if (optionalParty()) {
+        <app-party-select [value]="party()" label="Party (optional)" none="No party" [account]="ledger()" (picked)="party.set($event)" />
       }
       <p class="muted" style="margin-top:0">@if (type()==='expense') { Expenses entered here are paid from petty cash. Payments made from the bank come in through the bank statement. } @else { Income is received in the bank account. It is not added to petty cash. }</p>
       @if (error()) { <div class="banner err">{{ error() }}</div> }
@@ -53,12 +55,13 @@ export class Entry {
   party = signal(''); splitMode = signal(false); splits = signal<SplitRow[]>([]);
   private opened = { vendor: '', ledger: '' };
   takesParty = computed(() => needsParty(this.store.ledgerMap().get(this.ledger())));
+  optionalParty = computed(() => mayParty(this.store.ledgerMap().get(this.ledger())));
   paise = () => rupeesToPaise(this.amount() ?? 0);
   /** Changing the account drops a party that the new one does not offer. */
   setLedger(id: string) {
     this.ledger.set(id);
     const l = this.store.ledgerMap().get(id);
-    if (!needsParty(l)) return;
+    if (!needsParty(l) && !mayParty(l)) return;
     const vendors = this.store.vendors(), drop = (key: string) => !!key && !offersKey(l, key, vendors);
     if (drop(this.party())) this.party.set('');
     this.splits.update(rows => rows.map(r => drop(r.key) ? { ...r, key: '' } : r));
@@ -85,7 +88,7 @@ export class Entry {
   save() {
     const amt = rupeesToPaise(this.amount() ?? 0);
     if (!this.date() || !this.narration().trim() || amt <= 0 || !this.ledger()) { this.error.set('Fill date, narration, amount and account head'); return; }
-    const takes = this.takesParty(), split = takes && this.splitMode(), key = takes && !split ? this.party() : '';
+    const takes = this.takesParty(), split = takes && this.splitMode(), optional = this.optionalParty(), key = (takes && !split) || optional ? this.party() : '';
     if (split && !splitOk(this.splits(), amt)) { this.error.set('Choose the parties; their amounts must add up to the total'); return; }
     if (takes && !split && !key) { this.error.set('Choose the party'); return; }
     if (fyLabelOf(this.date(), this.store.cfg().fyStartMonth) !== this.store.fyLabel()) { this.error.set(`Date is outside financial year ${this.store.fyLabel()}`); return; }
@@ -93,7 +96,7 @@ export class Entry {
       id: this.id() || uuid(), date: this.date(), narration: this.narration().trim(), amount: amt, type: this.type(),
       mode: this.type() === 'income' ? 'bank' : 'cash', ledgerId: this.ledger(), flatNo: key.startsWith('f:') ? key.slice(2) : undefined,
       // an older link to a party, on an account that takes none, stays until the account is changed
-      vendorId: key.startsWith('v:') ? key.slice(2) : !takes && this.ledger() === this.opened.ledger ? this.opened.vendor || undefined : undefined,
+      vendorId: key.startsWith('v:') ? key.slice(2) : !takes && !optional && this.ledger() === this.opened.ledger ? this.opened.vendor || undefined : undefined,
       splits: split ? toSplits(this.splits()) : undefined, rev: 0, updatedAt: '', updatedBy: '',
     };
     const old = this.store.fy()!.manualTxns.find(x => x.id === rec.id);

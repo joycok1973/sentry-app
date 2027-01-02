@@ -1,7 +1,8 @@
-import { Money, partyLines } from './parties';
+import { Money, partyLines, directLines } from './parties';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { ConfigService, DEFAULT_MAINTENANCE } from './config.service';
 import { ApiService, AuthError, ConflictError, FinYear, Me, NetworkError, Role } from './api.service';
+import { AccessTrail } from './access.service';
 import { BankTxn, Demand, Fd, Flat, FyData, Invoice, Ledger, Master, OpeningBal, Rec, Split, Vendor } from './models';
 import { Side } from './models';
 import { canon, mergeDoc } from './merge';
@@ -12,8 +13,9 @@ import { payerKeys, suggest } from './tagging';
 import { VersionService } from './version.service';
 import { ReportNav } from './report-nav';
 import { Trail } from './trail';
-import { fyLabelOf, fyMonths, fyRange, hash, txnFingerprint, uuid } from './utils';
+import { fyLabelOf, fyMonths, fyRange, hash, txnFingerprint, uuid, todayIso } from './utils';
 import { PreparedFile, safeName, toAttachment } from './attach';
+import { ownerSession } from './owner-session';
 import { SealedToken, kvDel, kvGet, kvPurge, kvSet, openToken, sealToken } from './vault';
 
 type SyncState = 'synced' | 'pending' | 'saving' | 'offline' | 'error';
@@ -32,6 +34,7 @@ export interface ImportSummary {
 export class Store {
   private cfgSvc = inject(ConfigService);
   private api = inject(ApiService);
+  private access = inject(AccessTrail);
   private ver = inject(VersionService);
   private reportNav = inject(ReportNav);
   private trail = inject(Trail);
@@ -53,6 +56,8 @@ export class Store {
   readonly ready = computed(() => !!this.master() && !!this.fy());
   readonly cfg = () => this.cfgSvc.cfg;
   readonly defaultMaintenance = computed(() => Number(this.master()?.settings?.['defaultMaintenance'] ?? DEFAULT_MAINTENANCE));
+  /** How far this year's reports reach: today, or the year's last day once it is over. */
+  lastDay() { const t = todayIso(), r = this.range(); return t > r.to ? r.to : t < r.from ? r.from : t; }
   readonly range = computed(() => fyRange(this.fyLabel() || fyLabelOf(new Date().toISOString().slice(0, 10), this.cfg().fyStartMonth), this.cfg().fyStartMonth));
   readonly months = computed(() => fyMonths(this.fyLabel(), this.cfg().fyStartMonth));
   readonly lines = computed(() => {
@@ -87,6 +92,8 @@ export class Store {
   });
   /** The open year's receivable and payable accounts, party by party. */
   readonly partyLines = computed(() => partyLines(this.lines(), this.ledgerMap()));
+  /** The open year's payments and receipts that name a party but are in no receivable or payable account. */
+  readonly directLines = computed(() => directLines(this.lines(), this.ledgerMap()));
   partyName(key: string) {
     const id = key.slice(2);
     return key.startsWith('v:') ? this.vendorName(id) : key ? 'Flat ' + id : '';
@@ -190,8 +197,11 @@ export class Store {
     return this.pinSealed?.user;
   }
 
-  async loginWithPassword(code: string, username: string, password: string, pin: string) {
+  async loginWithPassword(code: string, username: string, password: string, pin: string): Promise<'owner' | 'staff'> {
     const r = await this.api.login(code.trim(), username.trim(), password);
+    if (r.pending) throw new Error('This registration is waiting for approval. Please contact the association.');
+    // a flat owner gets a session of its own; none of the books are loaded
+    if (r.role === 'owner') { ownerSession.set({ token: r.token, user: r.user, code: r.code, name: r.name }); return 'owner'; }
     this.api.token = r.token;
     // only the session token is kept on the device, never the password
     if (pin) await kvSet(TOKEN_KEY, await sealToken(`${r.code}/${r.user}`, r.token, pin));
@@ -199,6 +209,7 @@ export class Store {
     this.cfgSvc.setNames(r.name, r.code);
     this.cfgSvc.setStartMonth(r.startMonth);
     await this.start(r.user, r.role);
+    return 'staff';
   }
 
   async forgetPin() { await kvDel(TOKEN_KEY); this.pinSealed = undefined; }
@@ -212,6 +223,7 @@ export class Store {
     catch (e) { if (e instanceof NetworkError) this.goOffline(); throw e; }
     this.cfgSvc.setNames(me.name, me.code);
     this.cfgSvc.setStartMonth(me.startMonth);
+    this.access.note('Signed in', '', 'with PIN');
     await this.start(me.user, me.role);
   }
 
@@ -300,6 +312,9 @@ export class Store {
   /** `forget` also removes the PIN sign-in from this device. */
   async logout(forget = false) {
     await this.flush();
+    this.access.note('Signed out', '', forget ? 'and forgot this device' : '');
+    await this.access.flush();
+    this.access.reset();
     // a PIN keeps the session usable for next time; without one it ends here
     if (forget || !await this.sealedUser()) await this.api.logout().catch(() => {});
     if (forget) { await kvDel(TOKEN_KEY); this.pinSealed = undefined; }

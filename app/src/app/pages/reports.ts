@@ -1,4 +1,5 @@
-import { Component, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { AccessTrail } from '../core/access.service';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -10,7 +11,7 @@ import { ApiService } from '../core/api.service';
 import { Ledger } from './ledger';
 import { Store } from '../core/store.service';
 import { balanceSheet, flatOutstanding, incomeExpenditure, trialBalance } from '../core/ledger-engine';
-import { captureCsv, downloadCsv, money, monthEnd, monthName, todayIso } from '../core/utils';
+import { captureCsv, downloadCsv, money, monthEnd, monthName, todayIso, periodText, asOnText } from '../core/utils';
 import { ShareButtons } from '../core/share-buttons';
 
 
@@ -21,8 +22,7 @@ import { ShareButtons } from '../core/share-buttons';
     <app-bar title="Reports" [backFn]="nav.canBack() ? stepBack : undefined">
       @if (tab()!=='menu') {
         <button type="button" class="round-btn" (click)="csv()" aria-label="Download CSV" title="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
-        <button type="button" class="round-btn" (click)="print()" aria-label="Print" title="Print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 18H4v-7a2 2 0 012-2h12a2 2 0 012 2v7h-3M7 14h10v6H7z"/></svg></button>
-        <app-share [csv]="shareRows" [heading]="heading()" [text]="ownText()" />
+        <app-share [csv]="shareRows" [heading]="shareHeading()" [period]="period()" [text]="ownText()" />
       }
     </app-bar>
     <div class="page">
@@ -33,6 +33,8 @@ import { ShareButtons } from '../core/share-buttons';
           <a class="item" (click)="show('pl')"><div class="main"><div class="t">Income &amp; Expenditure</div><div class="s">Surplus or deficit for a period</div></div>›</a>
           <a class="item" (click)="show('bs')"><div class="main"><div class="t">Balance sheet</div><div class="s">Funds, liabilities and assets</div></div>›</a>
           <a class="item" (click)="show('fo')"><div class="main"><div class="t">Flats Due</div><div class="s">What each flat owes</div></div>›</a>
+          <a class="item" routerLink="/outstanding"><div class="main"><div class="t">Outstanding (bill-wise)</div><div class="s">What each flat owes, with unpaid months</div></div>›</a>
+          <a class="item" routerLink="/reconcile"><div class="main"><div class="t">Reconciliation</div><div class="s">Match payments to bills, flat by flat</div></div>›</a>
           <a class="item" routerLink="/saved-dues"><div class="main"><div class="t">Saved reports</div><div class="s">Reports as they stood when saved</div></div>›</a>
         </div>
       } @else {
@@ -57,7 +59,7 @@ import { ShareButtons } from '../core/share-buttons';
           @for (m of store.months(); track m) { <option [value]="m">{{ tab()==='pl' || tab()==='tb' ? 'To' : 'As at' }} {{ mn(m) }}</option> }
         </select>
         @if (tab()==='fo') {
-          <label style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" [ngModel]="pendingOnly()" (ngModelChange)="pendingOnly.set($event)"> Pending only</label>
+          <label style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" role="switch" [ngModel]="pendingOnly()" (ngModelChange)="pendingOnly.set($event)"> Pending only</label>
         }
       </div>
       <p class="muted" style="margin:0 0 8px">{{ store.cfg().appTitle }} · {{ store.fyLabel() }}</p>
@@ -149,6 +151,9 @@ export class Reports {
   nav = inject(ReportNav); private router = inject(Router);
   tab = this.nav.tab; upto = this.nav.upto; from = this.nav.from;
   constructor() {
+    // which report is open is not in the address, so it is told from here
+    const access = inject(AccessTrail);
+    effect(() => { if (this.tab() !== 'menu') access.note('Screen', 'Reports', this.title()); });
     const q = inject(ActivatedRoute).snapshot.queryParamMap;
     const tab = q.get('tab') as ReportTab | null;
     if (tab) {   // opened from a link: start afresh on what it asks for
@@ -228,6 +233,18 @@ export class Reports {
       { heading: 'Assets', lines: [...groups(b.assets), total('Total', b.totalAssets)] },
     ];
   }
+  period() {
+    const first = this.store.range().from, end = this.to(), today = this.store.lastDay();
+    const to = end > today ? today : end;
+    switch (this.tab()) {
+      case 'ledger': return this.ledgerView()?.period() ?? '';
+      case 'tb': return periodText(this.nav.tbFrom() ? this.nav.tbFrom() + '-01' : first, to);
+      case 'pl': return periodText(this.from(), to);
+      default: return asOnText(to);
+    }
+  }
+  /** A flat's statement is headed as it is on the other screens that show it. */
+  shareHeading() { return (this.tab() === 'ledger' && this.ledgerView()?.title()) || this.heading(); }
   heading() {
     const to = monthName(this.upto());
     switch (this.tab()) {
@@ -300,7 +317,6 @@ export class Reports {
   }
 
   private ledgerView = viewChild(Ledger);
-  print() { window.print(); }
   csv() {
     if (this.tab() === 'ledger') { this.ledgerView()?.csv(); return; }   // the ledger writes its own file
     const f = (p: number) => (p / 100).toFixed(2);
@@ -314,7 +330,7 @@ export class Reports {
       ...this.bs().liabilities.flatMap(g => g.rows.map(r => ['Liabilities', r.ledger.name, f(r.amount)])), ['Liabilities', 'Surplus for the year', f(this.bs().surplus)],
       ['Liabilities', 'Total', f(this.bs().totalLiabilities)],
       ...this.bs().assets.flatMap(g => g.rows.map(r => ['Assets', r.ledger.name, f(r.amount)])), ['Assets', 'Total', f(this.bs().totalAssets)]]);
-    if (t === 'fo') downloadCsv(name, [['Flat', 'Owner', 'Opening', 'Demand', 'Paid', 'Outstanding'],
+    if (t === 'fo') downloadCsv(name, [['Flat', 'Owner', 'Opening (+Dr / -Cr)', 'Demand', 'Paid', 'Outstanding (+Dr / -Cr)'],
       ...this.foRows().map(r => [r.flat.flatNo, r.flat.ownerName, f(r.opening + r.advanceIn), f(r.demanded), f(r.received + r.advanceIn), f(r.outstanding)])]);
   }
 }

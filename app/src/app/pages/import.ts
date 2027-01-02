@@ -5,7 +5,7 @@ import { AppBar } from '../ui';
 import { ImportSummary, Store } from '../core/store.service';
 import { PdfService } from '../core/pdf.service';
 import { ParsedStatement } from '../core/statement-parser';
-import { dispDate, money } from '../core/utils';
+import { dispDate, money, dispWhen, fyLabelOf } from '../core/utils';
 
 @Component({
   selector: 'app-import',
@@ -37,6 +37,11 @@ import { dispDate, money } from '../core/utils';
               <div><div class="muted">Total credit</div><b class="in">{{ fmt(sumCr()) }}</b></div>
             </div>
           </div>
+          @if (p.txns.length && !inYear()) {
+            <div class="banner err">This statement is not for {{ store.fyLabel() }}, the financial year that is open. Its dates run from {{ dd(outside()[0].date) }} to {{ dd(outside()[outside().length - 1].date) }}. Open that year, then upload it again.</div>
+          } @else if (outside().length) {
+            <div class="banner">{{ outside().length }} of {{ p.txns.length }} rows are not in {{ store.fyLabel() }} and will not be imported (faded below). Open their year and upload the statement there too.</div>
+          }
           @if (p.warnings.length) { @for (w of p.warnings; track w) { <div class="banner err">{{ w }}</div> } }
           @else if (p.txns.length) { <div class="banner ok">Totals match the statement footer ✓</div> }
           @if (rowWarnings().length) {
@@ -45,7 +50,7 @@ import { dispDate, money } from '../core/utils';
           }
           <div class="list only-m">
             @for (t of p.txns.slice(0, 6); track $index) {
-              <div class="item" style="cursor:default"><div class="main"><div class="t">{{ t.narration }}</div><div class="s">{{ dd(t.date) }} · {{ t.cod }}</div></div>
+              <div class="item" style="cursor:default" [style.opacity]="ofYear(t.date) ? 1 : .45"><div class="main"><div class="t">{{ t.narration }}</div><div class="s">{{ dd(t.date) }} · {{ t.cod }}</div></div>
                 <div class="amt" [class.in]="t.credit>0" [class.out]="t.debit>0">{{ t.credit ? '+' + fmt(t.credit) : '−' + fmt(t.debit) }}</div></div>
             }
             @if (p.txns.length > 6) { <div class="item muted" style="cursor:default">… and {{ p.txns.length - 6 }} more</div> }
@@ -55,17 +60,17 @@ import { dispDate, money } from '../core/utils';
               <thead><tr><th>Date</th><th>Chq no</th><th>Narration (becomes Reference)</th><th>COD</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Balance</th></tr></thead>
               <tbody>
                 @for (t of p.txns; track $index) {
-                  <tr><td style="white-space:nowrap">{{ dd(t.date) }}</td><td>{{ t.chqNo }}</td><td style="word-break:break-word">{{ t.narration }}</td><td>{{ t.cod }}</td>
+                  <tr [style.opacity]="ofYear(t.date) ? 1 : .45"><td style="white-space:nowrap">{{ dd(t.date) }}</td><td>{{ t.chqNo }}</td><td style="word-break:break-word">{{ t.narration }}</td><td>{{ t.cod }}</td>
                     <td class="num">{{ t.debit ? fmt(t.debit) : '' }}</td><td class="num">{{ t.credit ? fmt(t.credit) : '' }}</td><td class="num">{{ fmt(t.balance) }}</td></tr>
                 }
               </tbody>
             </table>
           </div>
           <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
-            <input type="checkbox" [ngModel]="autoTag()" (ngModelChange)="autoTag.set($event)"> Tag entries automatically when they match earlier tagged entries
+            <input type="checkbox" role="switch" [ngModel]="autoTag()" (ngModelChange)="autoTag.set($event)"> Tag entries automatically when they match earlier tagged entries
           </label>
           <div class="row-btns">
-            <button class="btn" style="flex:1" [disabled]="!p.txns.length || saving()" (click)="confirm()">Import {{ p.txns.length }} rows</button>
+            <button class="btn" style="flex:1" [disabled]="!inYear() || saving()" (click)="confirm()">Import {{ inYear() }} rows</button>
             <button class="btn ghost" (click)="reset()">Cancel</button>
           </div>
         }
@@ -124,7 +129,7 @@ export class ImportPage {
   uploads = computed(() => (this.store.fy()?.imports ?? []).filter(i => !i.deleted).sort((a, b) => b.at.localeCompare(a.at)));
   /** How many of them are on screen. */
   shown = signal(5);
-  when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  when = dispWhen;
   sumDr = computed(() => this.parsed()?.txns.reduce((s, t) => s + t.debit, 0) ?? 0);
   sumCr = computed(() => this.parsed()?.txns.reduce((s, t) => s + t.credit, 0) ?? 0);
   rowWarnings = computed(() => (this.parsed()?.txns ?? []).filter(t => t.warning).map(t => `${dispDate(t.date)} ${t.narration.slice(0, 30)}: ${t.warning}`));
@@ -142,6 +147,10 @@ export class ImportPage {
       this.error.set('Could not read this PDF: ' + (e instanceof Error ? e.message : e));
     } finally { this.busy.set(false); (ev.target as HTMLInputElement).value = ''; }
   }
+  ofYear = (date: string) => fyLabelOf(date, this.store.cfg().fyStartMonth) === this.store.fyLabel();
+  /** Rows of another financial year are never imported; said here before anything is done. */
+  outside = computed(() => (this.parsed()?.txns ?? []).filter(t => !this.ofYear(t.date)).sort((a, b) => a.date.localeCompare(b.date)));
+  inYear = computed(() => (this.parsed()?.txns.length ?? 0) - this.outside().length);
   autoTag = signal(true); saving = signal(false);
   async confirm() {
     if (this.saving()) return;

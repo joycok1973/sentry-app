@@ -4,11 +4,11 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AppBar, Sheet } from '../ui';
 import { Store } from '../core/store.service';
 import { payerKeys, payerLabel, payerName } from '../core/tagging';
-import { dispDate, downloadCsv, money, monthName } from '../core/utils';
+import { dispDate, downloadCsv, money, monthName, periodText, monthEnd } from '../core/utils';
 import { BankTxn, Split } from '../core/models';
 import { ShareButtons } from '../core/share-buttons';
 import { PartySelect, PartySplit, splitOk, SplitRow, toRows, toSplits } from '../core/party-select';
-import { balance, needsParty, offersKey } from '../core/parties';
+import { balance, needsParty, offersKey, mayParty } from '../core/parties';
 
 interface Row {
   kind: 'bank' | 'manual'; id: string; date: string; text: string; amount: number;
@@ -21,7 +21,7 @@ interface Row {
   template: `
     <app-bar title="Entries">
       <button type="button" class="round-btn" (click)="download()" aria-label="Download CSV" title="Download the entries shown"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
-      <app-share [csv]="shareRows" [heading]="'Entries'" />
+      <app-share [csv]="shareRows" [heading]="'Entries'" [period]="period()" />
       @if (store.canEdit()) { <a class="round-btn" routerLink="/entry" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a> }
     </app-bar>
     <div class="page">
@@ -135,10 +135,12 @@ interface Row {
               @if (partyNote(t); as note) { <div class="muted" style="margin:-6px 0 10px">{{ note }}</div> }
               <button class="btn small ghost" style="margin-bottom:12px" (click)="startSplit(t)">Split between several parties</button>
             }
+          } @else if (optionalParty()) {
+            <app-party-select [value]="party()" label="Party (optional)" none="No party" [account]="ledger()" (picked)="party.set($event)" />
           }
           @if (similar(t).length && !splitMode()) {
             <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
-              <input type="checkbox" [ngModel]="applyAll()" (ngModelChange)="applyAll.set($event)"> Apply to {{ similar(t).length }} similar untagged entries
+              <input type="checkbox" role="switch" [ngModel]="applyAll()" (ngModelChange)="applyAll.set($event)"> Apply to {{ similar(t).length }} similar untagged entries
             </label>
           }
           <div class="row-btns">
@@ -169,6 +171,7 @@ export class Txns {
   party = signal('');
   private account = computed(() => this.store.ledgerMap().get(this.ledger()));
   takesParty = computed(() => needsParty(this.account()));
+  optionalParty = computed(() => mayParty(this.account()));
   private vendorOf = (key: string) => key.startsWith('v:') ? key.slice(2) : '';
   private flatOf = (key: string) => key.startsWith('f:') ? key.slice(2) : undefined;
   /** An account that cannot be used without saying which party. */
@@ -177,7 +180,7 @@ export class Txns {
   setLedger(id: string) {
     this.ledger.set(id);
     const l = this.store.ledgerMap().get(id);
-    if (!needsParty(l)) return;
+    if (!needsParty(l) && !mayParty(l)) return;
     const vendors = this.store.vendors(), drop = (key: string) => !!key && !offersKey(l, key, vendors);
     if (drop(this.party())) this.party.set('');
     this.splits.update(rows => rows.map(r => drop(r.key) ? { ...r, key: '' } : r));
@@ -316,12 +319,16 @@ export class Txns {
     // someone else tagged it while this was open, and the tag was left alone here: keep theirs
     const now = this.store.fy()!.bankTxns.find(x => x.id === t.id);
     const theirs = !!now && this.tagOf(now) !== this.opened.tag && this.ledger() === this.opened.ledger && this.party() === this.opened.party && !this.applyAll();
-    if (!theirs) this.store.tag(ids, this.ledger(), this.takesParty() ? this.flatOf(this.party()) : undefined);
+    if (!theirs) this.store.tag(ids, this.ledger(), this.takesParty() || this.optionalParty() ? this.flatOf(this.party()) : undefined);
     this.saveNarr(t);
     // an older link to a party, on an account that takes none, stays until the account is changed
-    if (this.takesParty()) for (const id of ids) this.store.setVendor(id, this.vendorOf(this.party()));
+    if (this.takesParty() || this.optionalParty()) for (const id of ids) this.store.setVendor(id, this.vendorOf(this.party()));
     else if (this.ledger() !== this.opened.ledger) this.store.setVendor(t.id, '');
     this.sel.set(null);
+  }
+  period() {
+    const m = this.month();
+    return m ? periodText(m + '-01', monthEnd(m)) : periodText(this.store.range().from, this.store.lastDay());
   }
   /** CSV of the entries currently listed (respects the filter, search and month). Opens in Excel. */
   download() {

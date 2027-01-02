@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { Store } from '../core/store.service';
 import { APP_VERSION } from '../version';
 import { installApp, installed } from '../core/install';
+import { ownerSession } from '../core/owner-session';
 
 @Component({
   selector: 'app-login',
@@ -25,6 +26,7 @@ import { installApp, installed } from '../core/install';
       }
       @if (error()) { <div class="banner err">{{ error() }}</div> }
       <button class="btn block" [disabled]="busy()" (click)="go()">@if (busy()) { <span class="spin"></span> } Sign in</button>
+      <p style="text-align:center">New here? <a routerLink="/register"><b>Register</b></a></p>
       @if (saved()) {
         <p style="text-align:center"><a (click)="forgot()"><b>Forgot PIN?</b></a></p>
         <p style="text-align:center"><a class="muted" (click)="other()">Use a different account</a></p>
@@ -47,6 +49,7 @@ export class Login {
   async install() { this.installHelp.set(await installApp()); }
 
   constructor() {
+    if (ownerSession.get()) this.router.navigateByUrl('/my');
     this.store.sealedUser().then(u => this.saved.set(u ?? ''));
   }
   other() { this.saved.set(''); this.pin.set(''); }
@@ -65,8 +68,9 @@ export class Login {
       else {
         if (!this.user().trim() || !this.password() || !this.code().trim()) throw new Error('Enter the association code, username and password');
         if (this.pin() && this.pin().length < 4) throw new Error('PIN must be at least 4 characters');
-        await this.store.loginWithPassword(this.code(), this.user(), this.password(), this.pin());
+        const who = await this.store.loginWithPassword(this.code(), this.user(), this.password(), this.pin());
         localStorage.setItem('code', this.code().trim().toUpperCase());
+        if (who === 'owner') { await this.router.navigateByUrl('/my'); return; }
       }
       this.router.navigateByUrl(this.store.needsInit() ? '/setup' : '/home');
     } catch (e) {

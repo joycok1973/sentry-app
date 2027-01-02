@@ -25,6 +25,9 @@ public static class Auth
         }
     }
 
+    /// <summary>A right password clears the count of tries.</summary>
+    public static void Passed(string key) { lock (Attempts) Attempts.Remove(key); }
+
     private static byte[] TokenHash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
 
     public static async Task SaveUser(SqlConnection db, string user, string password, string role)
@@ -49,8 +52,10 @@ public static class Auth
         // The same name in another association is another person.
         var key = $"{db.Database}/{(name ?? user).Normalize(NormalizationForm.FormKC).Trim()}/{caller}";
         if (!MayTry(key, DateTime.UtcNow)) return null;
-        // compared here, not in SQL, so that upper and lower case matter
-        if (string.IsNullOrEmpty(stored) || !string.Equals(stored, password, StringComparison.Ordinal)) return null;
+        // upper and lower case are the same, in the password as in the name
+        if (name == null) return null;
+        // no password yet: someone who registered and was approved, signing in for the first time
+        if (string.IsNullOrEmpty(stored) ? !await Owners.FirstSignIn(db, name, password) : !string.Equals(stored, password, StringComparison.OrdinalIgnoreCase)) return null;
         var who = new SignedIn(name!, role!);
         lock (Attempts) Attempts.Remove(key);
         var token = prefix + "." + Convert.ToHexString(RandomNumberGenerator.GetBytes(32));

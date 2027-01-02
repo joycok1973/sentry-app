@@ -29,7 +29,7 @@ public static class Users
         if (!Regex.IsMatch(name, @"^[A-Za-z0-9._@ -]{1,100}$")) throw new InvalidDataException("Use letters, digits, spaces and . _ - @ in the username");
         if (password.Length is 0 or > 100) throw new InvalidDataException("Enter a password of up to 100 characters");
         CheckRole(role);
-        if (await Find(db, name) != null) throw new InvalidDataException($"{name} already exists");
+        if (await Owners.Taken(db, name)) throw new InvalidDataException($"{name} already exists");
         await Auth.SaveUser(db, name, password, role);
     }
 
@@ -43,11 +43,13 @@ public static class Users
         if (password.Length > 100) throw new InvalidDataException("The password can be at most 100 characters");
         if (password.Length > 0) await Auth.SaveUser(db, user, password, role);   // also signs that user out
         else await Sql.Run(db, null, "UPDATE [AppUser] SET Role=@r WHERE UserName=@u", ("@r", role), ("@u", user));
+        if (password.Length > 0) await Owners.Remove(db, user);   // a registration not yet used is over
     }
 
     public static async Task Remove(SqlConnection db, SignedIn who, string name)
     {
         if (string.Equals(name, who.User, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("You cannot remove yourself");
         await Sql.Run(db, null, "DELETE FROM [AppUser] WHERE UserName=@u", ("@u", name));   // sessions go with it
+        await Owners.Remove(db, name);
     }
 }

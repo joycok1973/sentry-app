@@ -34,7 +34,7 @@ export class PartySelect {
       .filter(v => typeOf(v) === type && (allows(rule, type, subTypeOf(v)) || 'v:' + v.id === value))
       .map(v => ({ key: 'v:' + v.id, name: v.name + (subTypeOf(v) === 'Other' ? '' : ` (${subTypeOf(v)})`) }));
     const payable = { label: 'Payable', items: others('payable') }, receivable = { label: 'Receivable', items: others('receivable') }, flat = { label: 'Flats', items: flats };
-    return (ledger?.party === 'payable' ? [payable, receivable, flat] : [flat, receivable, payable]).filter(g => g.items.length);
+    return (ledger?.party === 'payable' || ledger?.type === 'expense' ? [payable, receivable, flat] : [flat, receivable, payable]).filter(g => g.items.length);
   });
 }
 

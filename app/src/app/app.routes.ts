@@ -13,6 +13,8 @@ const adminOnly: CanActivateFn = () => inject(Store).perm() === 'admin' || injec
 
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./pages/login').then(m => m.Login) },
+  { path: 'register', loadComponent: () => import('./pages/register').then(m => m.Register) },
+  { path: 'my', loadComponent: () => import('./pages/my-statement').then(m => m.MyStatement) },
   { path: 'admin', loadComponent: () => import('./pages/admin').then(m => m.Admin) },
   { path: 'setup', loadComponent: () => import('./pages/setup').then(m => m.Setup) },
   {
@@ -26,6 +28,7 @@ export const routes: Routes = [
       { path: 'users', canActivate: [adminOnly], loadComponent: () => import('./pages/users').then(m => m.Users) },
       { path: 'backup', canActivate: [adminOnly], loadComponent: () => import('./pages/backup').then(m => m.BackupPage) },
       { path: 'years', canActivate: [adminOnly], loadComponent: () => import('./pages/years').then(m => m.YearsPage) },
+      { path: 'access', canActivate: [adminOnly], loadComponent: () => import('./pages/access').then(m => m.Access) },
       { path: 'more', loadComponent: () => import('./pages/more').then(m => m.More) },
       { path: 'entry', loadComponent: () => import('./pages/entry').then(m => m.Entry) },
       { path: 'flats', redirectTo: 'vendors' },
@@ -37,6 +40,8 @@ export const routes: Routes = [
       { path: 'saved-dues', loadComponent: () => import('./pages/saved-dues').then(m => m.SavedDues) },
       { path: 'invoices', loadComponent: () => import('./pages/invoices').then(m => m.Invoices) },
       { path: 'statement', redirectTo: 'reports' },
+      { path: 'reconcile', loadComponent: () => import('./pages/reconcile').then(m => m.Reconcile) },
+      { path: 'outstanding', loadComponent: () => import('./pages/outstanding').then(m => m.Outstanding) },
       { path: 'flats/:no', loadComponent: () => import('./pages/flat-detail').then(m => m.FlatDetail) },
       { path: 'ledgers', loadComponent: () => import('./pages/ledgers').then(m => m.Ledgers) },
       { path: 'opening', loadComponent: () => import('./pages/opening').then(m => m.Opening) },

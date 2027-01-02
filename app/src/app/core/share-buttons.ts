@@ -1,17 +1,19 @@
 import { Component, Input, inject, signal } from '@angular/core';
-import { csvText, Rows } from './csv-table';
+import { Rows } from './csv-table';
 import { screenImage } from './screen-image';
+import { tablePdf } from './table-pdf';
 import { Store } from './store.service';
 import { captureCsv } from './utils';
 
 /**
- * The Share and Copy buttons of a header. The picture is of the screen itself; a chat message is written from the rows of
- * the screen's CSV download, unless the screen gives its own text.
+ * The PDF, Share and Copy buttons of a header; they follow its CSV download. PDF and Share give a PDF holding the same
+ * rows as the CSV; Copy gives a picture of the screen itself.
  */
 @Component({
   selector: 'app-share',
   styles: ':host { display: contents; }',
   template: `
+    @if (csv) { <button type="button" class="round-btn" (click)="pdf()" aria-label="Download PDF" title="Download PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v4M6 3v8M14 3v4h4"/><svg:text x="12" y="20" text-anchor="middle" style="font: 700 8px system-ui, sans-serif; fill: currentColor; stroke: none">PDF</svg:text></svg></button> }
     <button type="button" class="round-btn" (click)="share()" aria-label="Share" title="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 10.6l6.8-4M8.6 13.4l6.8 4M9 12a3 3 0 11-6 0 3 3 0 016 0zM21 5a3 3 0 11-6 0 3 3 0 016 0zM21 19a3 3 0 11-6 0 3 3 0 016 0z"/></svg></button>
     <button type="button" class="round-btn" (click)="copy()" aria-label="Copy" [title]="copied() ? 'Copied' : 'Copy'"><svg viewBox="0 0 24 24" aria-hidden="true">@if (copied()) { <svg:path d="M5 13l4 4L19 7"/> } @else { <svg:path d="M9 9h10v11H9zM5 15V4h10"/> }</svg></button>
   `,
@@ -20,6 +22,8 @@ export class ShareButtons {
   /** The screen's download action; what it would write is what gets shared. */
   @Input() csv?: () => unknown;
   @Input() heading = '';
+  /** The dates the report covers, shown under its title in the PDF. */
+  @Input() period = '';
   /** A screen's own message, used instead of the CSV. */
   @Input() text?: () => string;
 
@@ -27,24 +31,28 @@ export class ShareButtons {
   copied = signal(false);
   private busy = false;
 
-  /** A phone or tablet hands a picture to its share list; a computer opens WhatsApp with text typed in (a link cannot carry a picture). */
+  /** The PDF is handed to the device's share list (WhatsApp, email ...), on a computer as on a phone. */
   async share() {
-    if (!handheld()) {
-      // without its own text the rows are read first; WhatsApp is opened at once when there is nothing to wait for
-      const text = this.text ? this.text() : await this.rows().then(r => r && csvText(this.title(), this.heading, r));
-      if (text) window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
-      return;
-    }
     await this.once(async () => {
-      const file = new File([await this.image()], this.fileName(), { type: 'image/png' });
+      const file = await this.pdfFile();
       if (navigator.canShare?.({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: `${this.title()}: ${this.heading}` }); return; }
+        try { await navigator.share({ files: [file], title: `${this.title()}: ${this.heading}`, ...(this.text && { text: this.text() }) }); return; }
         catch (e) { if ((e as Error).name === 'AbortError') return; }   // closed without choosing
       }
-      // no share list here (an older browser, or a page without HTTPS): save the picture instead
+      // no share list here (an older browser, or a page without HTTPS): save the PDF instead
       save(file);
-      alert('This device cannot share from here, so the picture was saved to Downloads. Attach it in WhatsApp or email.');
+      alert('This browser cannot share from here, so the PDF was saved to Downloads. Attach it in WhatsApp or email.');
     });
+  }
+
+  async pdf() {
+    await this.once(async () => save(await this.pdfFile()));
+  }
+
+  private async pdfFile() {
+    const rows = await this.rows();
+    if (!rows?.length) throw new Error('There is nothing to put in a PDF yet');
+    return new File([await tablePdf(this.title(), this.heading, rows, this.period)], this.fileName('pdf'), { type: 'application/pdf' });
   }
 
   async copy() {
@@ -71,16 +79,9 @@ export class ShareButtons {
     finally { this.busy = false; }
   }
   private title() { return this.store.cfg().appTitle; }
-  private fileName() { return `${this.heading.replace(/[^\w-]+/g, '-').toLowerCase() || 'table'}.png`; }
+  private fileName(type = 'png') { return `${this.heading.replace(/[^\w-]+/g, '-').toLowerCase() || 'table'}.${type}`; }
   private async rows(): Promise<Rows | undefined> { return this.csv && captureCsv(this.csv); }
   private image(): Promise<Blob> { return screenImage(this.title(), this.heading); }
-}
-
-/** Phones and tablets; an iPad calls itself a Mac but has a touch screen. */
-function handheld() {
-  const ua = navigator.userAgent;
-  return !!(navigator as { userAgentData?: { mobile?: boolean } }).userAgentData?.mobile
-    || /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 }
 
 function save(file: File) {
